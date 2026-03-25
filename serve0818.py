@@ -1,0 +1,1833 @@
+# Dify + Funasr + TTS
+# -*- coding: utf-8 -*-
+"""
+FastAPI 服务：FunASR + CosyVoice
+
+主要特性与修复：
+- 复用 HTTP keep-alive 持久连接（CosyVoice 端）
+- 参考音频内存缓存 + 启动预加载（避免反复磁盘读）
+- 按常用标点切句（不再截断首句）
+- 新增“按句帧化流”（默认 /synthesize_stream?framed=1）：逐句合成、淡入淡出、逐句推送，前端顺序播放
+- 保留原始连续 PCM 流兼容（/synthesize_stream?framed=0）
+- /clone_stream 作为兼容端点保留，并支持 framed=1/0
+- 句边界淡入淡出，避免“滋滋/电流声”
+- 首句预检不提前关闭，避免“首句被吞”
+- FunASR 识别（可选，未配置时跳过）
+- 说话人管理接口 /speakers（列表/读写/注册/删除）
+- 静态资源 /static 与 /health 健康检查
+
+运行：
+  uvicorn serve03:app --host 0.0.0.0 --port 7000 --reload
+"""
+
+import os
+import io
+import re
+import ssl
+import json
+import uuid
+import time
+import shutil
+import base64
+import asyncio
+import tempfile
+import logging
+import subprocess
+import struct
+from typing import Optional, Dict, Any, Iterator, Tuple, List
+from fastapi import WebSocket, WebSocketDisconnect
+import threading
+import numpy as np
+import soundfile as sf
+import websockets
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+import secrets
+from fastapi.security import OAuth2PasswordBearer
+from pydantic import BaseModel
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Request, Query, Depends
+
+try:
+    import torchaudio
+
+    _HAS_TORCHAUDIO = True
+except Exception:
+    _HAS_TORCHAUDIO = False
+
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Request, Query
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+# ================== 配置（可用环境变量覆盖） ==================
+# FUNASR_WS_URL = os.getenv("FUNASR_WS_URL", "wss://dfd6fe288f82.ngrok-free.app")  # 例如 wss://xxx.ngrok-free.app
+FUNASR_WS_URL = os.getenv("FUNASR_WS_URL", "wss://47.99.87.94:10095/")  # 例如 wss://xxx.ngrok-free.app
+#COSYVOICE_URL = os.getenv("COSYVOICE_URL", "http://47.99.87.94:50000/inference_zero_shot")
+COSYVOICE_URL = os.getenv("COSYVOICE_URL", "http://127.0.0.1:50000/inference_zero_shot")
+# COSYVOICE_URL = os.getenv("COSYVOICE_URL", "https://0e8bcd620a79.ngrok-free.app/inference_zero_shot")
+COSYVOICE_OUT_SR = int(os.getenv("COSYVOICE_OUT_SR", "24000"))
+PRINT_DEBUG = os.getenv("PRINT_DEBUG", "1") == "1"
+
+# 增大流式分片大小以提升 CosyVoice 输出速度。默认 1024 字节较小，
+# 可根据网络和端点性能调节。改为 2048 字节可减少 HTTP 迭代次数，加快播放。
+STREAM_CHUNK_BYTES = int(os.getenv("STREAM_CHUNK_BYTES", "2048"))
+
+# 在流式播放完成后仍需延迟一段时间才允许接收下一轮语音输入（秒）。
+# FunASR 识别有一定延迟，导致最后一个大模型文本 token 与合成音频播放之间存在
+# 1~2 秒的间隙。若立即取消屏蔽可能导致识别结果被当作新的输入。因此，用户可通
+# 过环境变量 POST_STREAM_DELAY_S 自定义此缓冲时间（默认为 1.5 秒）。
+POST_STREAM_DELAY_S = float(os.getenv("POST_STREAM_DELAY_S", "6.18"))
+
+# 每句淡入淡出（毫秒），平滑边界，去除“电流声”
+FADE_MS = int(os.getenv("FADE_MS", "5"))
+# 仅在“连续流 legacy 模式”下使用的段间守护静音（毫秒），帧化模式不需要
+GUARD_SIL_MS = int(os.getenv("GUARD_SIL_MS", "0"))
+
+# 保活配置（可选）
+WARM_KEEPALIVE = os.getenv("WARM_KEEPALIVE", "0") == "1"
+KEEPALIVE_SECS = int(os.getenv("KEEPALIVE_SECS", "60"))
+WARMUP_TEXT = os.getenv("WARMUP_TEXT", "嗯")
+WARMUP_SPK_ID = os.getenv("WARMUP_SPK_ID", "")
+
+# 说话人目录
+SPEAKER_DIR = os.getenv("SPEAKER_DIR", os.path.abspath("data/speakers"))
+os.makedirs(SPEAKER_DIR, exist_ok=True)
+
+# dify 参数
+DIFY_BASE = os.getenv("DIFY_BASE", "http://47.99.87.94:8188").rstrip("/")
+# DIFY_KEY = os.getenv("DIFY_KEY", "app-QNreoFnMQd0aUMrydTHZEPeF")
+DIFY_KEY = os.getenv("DIFY_KEY", "app-v537vvHuHItffkP5jX61Z8CP")
+
+# ---------------------------------------------------------------------------
+# 额外的 Dify 配置（阻塞式聊天接口）
+#
+# 在最初的 serve05 中只实现了流式 SSE 方式与 TTS 的桥接，本次整合引入
+# app_voice_dify 的功能，需要支持阻塞式文本返回的聊天接口以及相关工具函
+# 数。下面的配置与 app_voice_dify 保持一致，其中 DIFY_USER_ID 用于
+# 区分来自不同浏览器的用户，DIFY_INSECURE 控制是否跳过 https 证书校验。
+DIFY_API_BASE = os.getenv("DIFY_API_BASE", DIFY_BASE).rstrip("/")
+DIFY_API_KEY = os.getenv("DIFY_API_KEY", DIFY_KEY)
+DIFY_USER_ID = os.getenv("DIFY_USER_ID", "web-user-1")
+# 在某些测试环境下需要忽略 SSL 校验，可设置为 1
+DIFY_INSECURE = os.getenv("DIFY_INSECURE", "0") == "1"
+
+def _dify_join_url(base: str, *parts: str) -> str:
+    """
+    拼接 URL，保证只有单个斜杠分隔。
+    """
+    s = base.rstrip("/")
+    for p in parts:
+        s += "/" + p.strip("/")
+    return s
+
+def _dify_normalize_base(base: str) -> str:
+    """
+    规整 Dify 根地址，确保以 /v1 结尾。
+
+    - 如果结尾是 /api，则替换为 /v1
+    - 如果没有尾巴，则补上 /v1
+    """
+    base = (base or "").strip().rstrip("/")
+    if not base:
+        return "http://47.99.87.94:8188/v1"
+    if base.endswith("/v1"):
+        return base
+    if base.endswith("/api"):
+        return base[:-4] + "/v1"
+    return base + "/v1"
+
+def _dify_headers() -> Dict[str, str]:
+    return {
+        "Authorization": f"Bearer {DIFY_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+def _dify_request_json(method: str, url: str, payload: Optional[dict]) -> Tuple[int, str, Optional[dict]]:
+    """
+    封装 requests 调用，返回状态码、文本以及解析后的 json。出现异常时抛 HTTPException。
+    """
+    t0 = time.time()
+    try:
+        resp = requests.request(
+            method=method.upper(),
+            url=url,
+            headers=_dify_headers(),
+            data=(json.dumps(payload) if payload is not None else None),
+            timeout=60,
+            verify=not DIFY_INSECURE,
+        )
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"Cannot reach Dify: {e}")
+    cost = (time.time() - t0) * 1000
+    body_txt = resp.text or ""
+    logger.info(f"[dify-block] {method.upper()} {url} -> {resp.status_code} ({cost:.1f} ms)")
+    try:
+        body_json = resp.json()
+    except Exception:
+        body_json = None
+    return resp.status_code, body_txt, body_json
+
+def _dify_call_blocking(message: str, system_prompt: str,
+                         conversation_id: Optional[str], user_id: str) -> Dict[str, Any]:
+    """
+    调用 Dify 的阻塞模式（blocking）接口，返回完整回答。此函数与 app_voice_dify
+    中的 _call_dify 等价。
+    """
+    base_v1 = _dify_normalize_base(DIFY_API_BASE)
+    payload = {
+        "inputs": {"prompt": system_prompt or ""},
+        "query": message,
+        "response_mode": "blocking",
+        "conversation_id": conversation_id,
+        "user": user_id,
+    }
+    url1 = _dify_join_url(base_v1, "chat-messages")
+    code, text, js = _dify_request_json("POST", url1, payload)
+    if 200 <= code < 300 and isinstance(js, dict):
+        js["_endpoint"] = url1
+        return js
+    if code in (404, 405):
+        url2 = _dify_join_url(base_v1, "completion-messages")
+        code2, text2, js2 = _dify_request_json("POST", url2, payload)
+        if 200 <= code2 < 300 and isinstance(js2, dict):
+            js2["_endpoint"] = url2
+            return js2
+        raise HTTPException(status_code=502, detail=f"Dify error {code2} at {url2}: {text2[:400]}")
+    raise HTTPException(status_code=502, detail=f"Dify error {code} at {url1}: {text[:400]}")
+
+# ================== 日志 ==================
+logger = logging.getLogger("serve")
+logging.basicConfig(
+    level=logging.DEBUG if PRINT_DEBUG else logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+# 简单内存会话： user_id -> {"system_prompt": str, "conversation_id": str|None}
+_SESS: Dict[str, Dict[str, Any]] = {}
+# 在线 WS： user_id -> 列表[WebSocket]（把 llm_partial / asr_partial 推给前端）
+_WS: Dict[str, List[WebSocket]] = {}
+# 当前每个用户正在进行的 TTS 流式合成数量，用于在 ASR 层过滤流式回答过程中出现的 asr_final 事件。
+# 当 _TTS_ACTIVE[user_id] > 0 时，talk_ws 不会向前端转发 asr_final，避免大模型回答被误作为新的输入。
+_TTS_ACTIVE: Dict[str, int] = {}
+_SESS_LOCK = threading.RLock()
+
+
+def _sess_get(user_id: str) -> Dict[str, Any]:
+    with _SESS_LOCK:
+        s = _SESS.get(user_id) or {"system_prompt": "", "conversation_id": None}
+        _SESS[user_id] = s
+        return s
+
+
+def _sess_set(user_id: str, **kv):
+    with _SESS_LOCK:
+        s = _SESS.get(user_id) or {}
+        s.update(kv)
+        _SESS[user_id] = s
+
+
+def dify_stream_chat(query: str, sys_prompt: str, conversation_id: Optional[str], user_id: str):
+    """
+    以 SSE 形式流式读取 Dify token。不同版本字段不同，这里做了兼容：
+
+    - 优先读取 obj["answer"], 其次 obj["data"]["content"], 再其次 obj["token"]
+    - 如果带有 conversation_id 字段则回传 'conv' 事件
+
+    使用统一的 DIFY_API_BASE/DIFY_API_KEY 进行请求，以便支持自定义 prompt 变量。
+    """
+    # 必要配置检查
+    if not DIFY_API_BASE or not DIFY_API_KEY:
+        raise RuntimeError("DIFY_API_BASE / DIFY_API_KEY 未配置")
+
+    base_v1 = _dify_normalize_base(DIFY_API_BASE)
+    # 按顺序尝试 chat-messages 和 completion-messages 两个 endpoint
+    endpoints = ["chat-messages", "completion-messages"]
+    # 构建请求 payload
+    payload = {
+        "inputs": {"prompt": sys_prompt or ""},
+        "query": query,
+        "user": user_id,
+        "response_mode": "streaming",
+    }
+    if conversation_id:
+        payload["conversation_id"] = conversation_id
+
+    for ep in endpoints:
+        url = _dify_join_url(base_v1, ep)
+        headers = {
+            "Authorization": f"Bearer {DIFY_API_KEY}",
+            "Accept": "text/event-stream",
+            "Content-Type": "application/json",
+        }
+        try:
+            with requests.post(url, headers=headers, json=payload, stream=True, timeout=600, verify=not DIFY_INSECURE) as r:
+                # 对于 404 或 405 ，尝试下一个 endpoint
+                if r.status_code in (404, 405):
+                    continue
+                # 其他非 2xx 直接报错
+                r.raise_for_status()
+                for line in r.iter_lines(decode_unicode=True):
+                    if not line:
+                        continue
+                    if line.startswith("data:"):
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            yield {"event": "done"}
+                            break
+                        try:
+                            obj = json.loads(data)
+                        except Exception:
+                            continue
+                        if "conversation_id" in obj:
+                            yield {"event": "conv", "id": obj["conversation_id"]}
+                        token = obj.get("answer") or obj.get("data", {}).get("content") or obj.get("token")
+                        if token:
+                            yield {"event": "token", "text": token}
+                # 结束流式后返回
+                return
+        except requests.RequestException:
+            continue
+    # 如果所有 endpoint 都失败
+    raise RuntimeError("Cannot reach Dify streaming API")
+
+
+# 句缓冲：把 token 流汇聚成“完整句”，遇到强标点（可选弱标点）就 flush
+SENT_STRONG = "，,、；;：:。！？!?"
+SENT_WEAK = "，,、；;：:"
+USE_WEAK = os.getenv("SPLIT_USE_WEAK", "0") == "1"
+
+
+def iter_sentences_from_tokens(tokens_iter):
+    buf = []
+    punct = SENT_STRONG + (SENT_WEAK if USE_WEAK else "")
+    for ev in tokens_iter:
+        et = ev.get("event")
+        if et == "conv":
+            yield {"type": "conv", "id": ev["id"]}
+        elif et == "token":
+            t = ev.get("text", "")
+            if not t:
+                continue
+            buf.append(t)
+            # 看末尾 3 个字符是否含标点，触发切句
+            if any(p in "".join(buf)[-3:] for p in punct):
+                sent = "".join(buf).strip()
+                if sent:
+                    yield {"type": "sent", "text": sent}
+                buf = []
+        elif et == "done":
+            break
+    tail = "".join(buf).strip()
+    if tail:
+        yield {"type": "sent", "text": tail}
+
+
+def _mk_req_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+# ================== HTTP 持久连接（CosyVoice） ==================
+def _build_session() -> requests.Session:
+    s = requests.Session()
+    retry = Retry(
+        total=2,
+        backoff_factor=0.2,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["POST"],
+    )
+    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=retry)
+    s.mount("http://", adapter)
+    s.mount("https://", adapter)
+    s.headers.update({"Connection": "keep-alive"})
+    return s
+
+
+COSY_SESSION = _build_session()
+_last_cosy_ts = 0.0
+
+# ================== FastAPI 应用 ==================
+app = FastAPI(title="Voice Clone Server (FunASR + CosyVoice)")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"], allow_credentials=True,
+    allow_methods=["*"], allow_headers=["*"]
+)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+# --- 生产级基础鉴权配置 ---
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+# 模拟数据库存放 Token，生产环境建议用 Redis
+ACTIVE_TOKENS = set() 
+
+# 简单的账号密码配置（后续可移入环境变量或数据库）
+ADMIN_USER = os.getenv("ADMIN_USER", "admin")
+ADMIN_PWD = os.getenv("ADMIN_PWD", "123456")
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+@app.post("/login")
+def login_endpoint(req: LoginRequest):
+    """真实的登录接口，签发 Token"""
+    if req.username == ADMIN_USER and req.password == ADMIN_PWD:
+        # 生成一个 32 位的安全 Token
+        token = secrets.token_hex(16)
+        ACTIVE_TOKENS.add(token)
+        return {"code": 200, "token": token, "msg": "登录成功"}
+    raise HTTPException(status_code=401, detail="账号或密码错误")
+
+async def verify_token(token: str = Depends(oauth2_scheme)):
+    """依赖注入：用于保护其他路由"""
+    if token not in ACTIVE_TOKENS:
+        raise HTTPException(status_code=401, detail="无效或过期的 Token")
+    return token
+
+
+
+# 提供根路由，直接返回 static/index.html
+@app.get("/")
+def root_index():
+    """返回前端页面。"""
+    index_path = os.path.join("static", "index.html")
+    if not os.path.exists(index_path):
+        # fallback: 返回一个简单的占位页面
+        return Response(content="<h1>Welcome</h1><p>静态页面不存在，请检查部署。</p>", media_type="text/html")
+    return FileResponse(index_path)
+
+# ---------------------------------------------------------------------------
+# 额外的聊天接口：阻塞式文本返回
+#
+# 为了保持与 app_voice_dify 的兼容性，这里新增了 /chat/send 和 /chat/params
+# 两个端点。/chat/send 用于向 Dify 发送一次完整的用户消息，并等待整
+# 个回复返回。/chat/params 用于调试，查看指定 app_id 的参数。
+
+@app.get("/chat/params")
+def chat_params(app_id: Optional[str] = Query(None, description="覆盖 DIFY_APP_ID")):
+    """调试用：拉取 Dify 应用参数，确认是否存在 prompt 变量。"""
+    # 此接口主要用于确认 Dify 应用设置中是否有 prompt 变量。
+    # 若未配置 DIFY_API_BASE 或 DIFY_API_KEY，返回相应错误。
+    app_id = (app_id or os.getenv("DIFY_APP_ID", "")).strip()
+    if not app_id:
+        raise HTTPException(status_code=400, detail="DIFY_APP_ID is not set")
+    base_v1 = _dify_normalize_base(DIFY_API_BASE)
+    url = _dify_join_url(base_v1, "apps", app_id, "parameters")
+    code, text, js = _dify_request_json("GET", url, None)
+    if 200 <= code < 300 and isinstance(js, dict):
+        return js
+    raise HTTPException(status_code=502, detail=f"params error {code}: {text[:400]}")
+
+
+@app.post("/chat/send")
+def chat_send(
+        body: Dict[str, Any] = Body(..., example={
+            "message": "介绍一下你自己",
+            "system_prompt": "你是小美，今年二十岁。",
+            "conversation_id": None,
+            "user_id": "web-user-1"
+        })
+):
+    """
+    向 Dify 发送阻塞式消息，直接返回完整回答。该接口等价于 app_voice_dify 中
+    的 /chat/send。
+    """
+    message = (body.get("message") or "").strip()
+    system_prompt = body.get("system_prompt") or ""
+    conversation_id = body.get("conversation_id")
+    user_id = (body.get("user_id") or DIFY_USER_ID).strip() or DIFY_USER_ID
+    if not message:
+        raise HTTPException(status_code=400, detail="message is empty")
+    if not DIFY_API_KEY or DIFY_API_KEY == "sk-please-set-dify-key":
+        raise HTTPException(status_code=400, detail="DIFY_API_KEY is not set")
+    data = _dify_call_blocking(message, system_prompt, conversation_id, user_id)
+    answer = data.get("answer") or data.get("output") or ""
+    conv_id = data.get("conversation_id") or conversation_id
+    endpoint = data.get("_endpoint", "")
+    return {"ok": True, "answer": answer, "conversation_id": conv_id, "endpoint": endpoint, "raw": data}
+
+
+
+# ================== 音频工具 ==================
+def _ffmpeg(cmd: List[str]):
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def ffmpeg_to_wav16(input_path: str) -> str:
+    """任何输入转为 16k 单声道 PCM16 WAV"""
+    out = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_16k.wav")
+    _ffmpeg(["ffmpeg", "-y", "-i", input_path, "-ac", "1", "-ar", "16000", "-f", "wav", out])
+    return out
+
+
+def ensure_wav_16k_mono_pcm16(input_path: str) -> str:
+    """尽量用 torchaudio，失败则用 ffmpeg"""
+    if _HAS_TORCHAUDIO:
+        try:
+            out = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_16k.wav")
+            waveform, sr = torchaudio.load(input_path)
+            if waveform.size(0) > 1:
+                waveform = waveform.mean(dim=0, keepdim=True)
+            if sr != 16000:
+                waveform = torchaudio.functional.resample(waveform, sr, 16000)
+            sf.write(out, waveform.squeeze(0).numpy(), 16000, subtype="PCM_16")
+            return out
+        except Exception as e:
+            logger.warning(f"[audio] torchaudio 失败，用 ffmpeg：{e}")
+    return ffmpeg_to_wav16(input_path)
+
+
+def need_ffmpeg(filename: str, content_type: Optional[str]) -> bool:
+    """判断是否可能为容器/压缩格式，需走 ffmpeg"""
+    ext = (os.path.splitext(filename)[1] or "").lower()
+    ct = (content_type or "").lower()
+    return ext in [".webm", ".mp4", ".m4a", ".ogg", ".oga", ".mov"] or any(
+        k in ct for k in ["webm", "ogg", "mp4", "aac"]
+    )
+
+
+# ================== 说话人元数据 + 缓存 ==================
+def spk_dir(spk_id: str) -> str:
+    return os.path.join(SPEAKER_DIR, spk_id)
+
+
+def spk_meta_path(spk_id: str) -> str:
+    return os.path.join(spk_dir(spk_id), "meta.json")
+
+
+def spk_wav_path(spk_id: str) -> str:
+    return os.path.join(spk_dir(spk_id), "ref_16k.wav")
+
+
+def load_json(path: str, default: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if not os.path.exists(path):
+        return default or {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default or {}
+
+
+def save_json(path: str, data: Dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+class _RefEntry:
+    __slots__ = ("wav_bytes", "updated_at", "prompt_text", "size")
+
+    def __init__(self, wav_bytes: bytes, updated_at: int, prompt_text: str):
+        self.wav_bytes = wav_bytes
+        self.updated_at = updated_at
+        self.prompt_text = prompt_text or ""
+        self.size = len(wav_bytes)
+
+
+_REF_CACHE: Dict[str, _RefEntry] = {}
+_REF_LOCK = threading.RLock()
+_REF_MAX = int(os.getenv("REF_CACHE_MAX", "64"))
+
+
+def _load_ref_bytes_no_cache(spk_id: str) -> Tuple[bytes, Dict[str, Any]]:
+    meta = load_json(spk_meta_path(spk_id), None)
+    if not meta:
+        raise HTTPException(status_code=404, detail="spk_id 不存在")
+    refp = spk_wav_path(spk_id)
+    if not os.path.exists(refp):
+        raise HTTPException(status_code=404, detail="缺少参考音频")
+    with open(refp, "rb") as f:
+        b = f.read()
+    return b, meta
+
+
+def _get_ref_cached(spk_id: str) -> Tuple[bytes, str, int]:
+    """从内存缓存中读取参考音频字节；若元数据时间戳变化则重载"""
+    with _REF_LOCK:
+        ent = _REF_CACHE.get(spk_id)
+        meta = load_json(spk_meta_path(spk_id), None)
+        if not meta:
+            raise HTTPException(status_code=404, detail="spk_id 不存在")
+        ts = int(meta.get("updated_at") or meta.get("created_at") or 0)
+        if ent and ent.updated_at == ts:
+            return ent.wav_bytes, ent.prompt_text, ts
+        wav_bytes, _ = _load_ref_bytes_no_cache(spk_id)
+        if len(_REF_CACHE) >= _REF_MAX:
+            _REF_CACHE.pop(next(iter(_REF_CACHE)))
+        _REF_CACHE[spk_id] = _RefEntry(wav_bytes, ts, meta.get("prompt_text", ""))
+        return wav_bytes, meta.get("prompt_text", ""), ts
+
+
+def _invalidate_ref(spk_id: str):
+    with _REF_LOCK:
+        _REF_CACHE.pop(spk_id, None)
+
+
+def _preload_existing_speakers():
+    """启动预加载已有说话人到内存缓存"""
+    cnt = 0
+    if not os.path.isdir(SPEAKER_DIR):
+        return
+    for sid in os.listdir(SPEAKER_DIR):
+        d = spk_dir(sid)
+        if not os.path.isdir(d):
+            continue
+        meta = load_json(spk_meta_path(sid), None)
+        wavp = spk_wav_path(sid)
+        if not meta or not os.path.exists(wavp):
+            continue
+        try:
+            with open(wavp, "rb") as f:
+                b = f.read()
+            ts = int(meta.get("updated_at") or meta.get("created_at") or int(time.time()))
+            with _REF_LOCK:
+                if len(_REF_CACHE) >= _REF_MAX:
+                    _REF_CACHE.pop(next(iter(_REF_CACHE)))
+                _REF_CACHE[sid] = _RefEntry(b, ts, meta.get("prompt_text", ""))
+            cnt += 1
+        except Exception as e:
+            logger.warning(f"[preload] {sid} 失败：{e}")
+    logger.info(f"[preload] 预加载 {cnt} 个说话人")
+
+
+_preload_existing_speakers()
+
+# ================== 句子切分（只按常用标点；不截断首句） ==================
+# ①：在文件顶部附近，替换配置与正则
+# 强句读：句号/问号/感叹号（推荐默认只按它们切成“完整句”）
+_SENT_STRONG = "，,、；;：:。！？!?"
+# 弱句读：逗号/顿号/分号/冒号（如需更快首包，可打开）
+_SENT_WEAK = "，,、；;：:"
+# 是否启用“弱句读”一起切（0=关闭，只按强句读；1=开启，逗号等也切）
+SPLIT_USE_WEAK = os.getenv("SPLIT_USE_WEAK", "0") == "1"
+
+# 零宽断点：在标点之后直接切分，不要求有空格
+_SENT_BOUNDARY = re.compile(
+    rf"(?<=[{_SENT_STRONG}{_SENT_WEAK if SPLIT_USE_WEAK else ''}])"
+)
+
+
+def split_for_streaming(text: str) -> list[str]:
+    """按标点切句：默认只按强句读；需要更细可设置 SPLIT_USE_WEAK=1"""
+    t = (text or "").strip()
+    if not t:
+        return []
+    # 直接在边界切，保留标点到句子里；去掉空串
+    parts = [s.strip() for s in _SENT_BOUNDARY.split(t) if s.strip()]
+    return parts
+
+
+# ================== FunASR 识别（可选） ==================
+# 说明：若未配置 FUNASR_WS_URL，则直接返回空字符串，不影响注册流程（允许手填 prompt_text）
+CHUNK_SIZE = [5, 10, 5]
+CHUNK_INTERVAL = 10
+ENC_CHUNK_LOOK_BACK = 4
+DEC_CHUNK_LOOK_BACK = 0
+USE_ITN = True
+SLEEP_PER_CHUNK_S = 0.0
+RECV_TIMEOUT_S = 90.0
+POST_FINAL_GRACE_S = 2.0
+
+
+async def funasr_recognize_from_wav16(wav16_pcm16_path: str, ws_url: str = FUNASR_WS_URL) -> str:
+    if not ws_url:
+        logger.warning("[ASR] 跳过识别：FUNASR_WS_URL 未配置")
+        return ""
+    try:
+        with open(wav16_pcm16_path, "rb") as f:
+            wav_bytes = f.read()
+        if len(wav_bytes) < 44:
+            raise RuntimeError("无效 WAV")
+        data_bytes = wav_bytes[44:]
+        try:
+            sr = sf.info(wav16_pcm16_path).samplerate
+        except Exception:
+            sr = 16000
+
+        stride = int(60 * CHUNK_SIZE[1] / CHUNK_INTERVAL / 1000 * sr * 2)
+        if stride <= 0:
+            stride = len(data_bytes)
+        chunk_num = (len(data_bytes) - 1) // stride + 1
+
+        ssl_ctx = None
+        if ws_url.startswith("wss://"):
+            ssl_ctx = ssl.SSLContext()
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+
+        async with websockets.connect(
+                ws_url, subprotocols=["binary"], ping_interval=None, ssl=ssl_ctx
+        ) as ws:
+            first_msg = {
+                "mode": "offline",
+                "chunk_size": CHUNK_SIZE,
+                "chunk_interval": CHUNK_INTERVAL,
+                "encoder_chunk_look_back": ENC_CHUNK_LOOK_BACK,
+                "decoder_chunk_look_back": DEC_CHUNK_LOOK_BACK,
+                "audio_fs": int(sr),
+                "wav_name": "ref",
+                "wav_format": "pcm",
+                "is_speaking": True,
+                "hotwords": "",
+                "itn": USE_ITN,
+            }
+            await ws.send(json.dumps(first_msg))
+            for i in range(chunk_num):
+                beg = i * stride
+                await ws.send(data_bytes[beg: beg + stride])
+                if SLEEP_PER_CHUNK_S > 0:
+                    await asyncio.sleep(SLEEP_PER_CHUNK_S)
+            await ws.send(json.dumps({"is_speaking": False}))
+
+            acc, final = "", False
+            while True:
+                timeout = POST_FINAL_GRACE_S if final else RECV_TIMEOUT_S
+                try:
+                    msg = await asyncio.wait_for(ws.recv(), timeout=timeout)
+                except asyncio.TimeoutError:
+                    break
+                except (websockets.ConnectionClosedOK, websockets.ConnectionClosed):
+                    break
+                try:
+                    data = json.loads(msg)
+                except Exception:
+                    continue
+                t = data.get("text", "")
+                if t:
+                    acc += t
+                if data.get("is_final", False):
+                    final = True
+            return acc.strip()
+    except Exception as e:
+        logger.exception(f"[ASR] 失败：{e}")
+        return ""
+
+
+# ================== CosyVoice HTTP 调用 + 段淡入淡出 ==================
+
+# def _cosyvoice_post(prompt_wav: io.BufferedIOBase, tts_text: str, prompt_text: str, stream: bool):
+#     """复用全局 COSY_SESSION 发起请求。保持 keep-alive。"""
+#     global _last_cosy_ts
+    
+#     # 【核心修复】构造表单参数，显式告诉 CosyVoice 服务端：我要流式！
+#     # 如果不加这一行，服务端可能不知道你要流式，导致返回 0 字节或阻塞。
+#     form_data = {
+#         "tts_text": tts_text, 
+#         "prompt_text": prompt_text,
+#         "stream": "true" if stream else "false" 
+#     }
+    
+#     resp = COSY_SESSION.post(
+#         COSYVOICE_URL,
+#         data=form_data,  # 使用包含 stream 参数的新表单数据
+#         files={"prompt_wav": ("prompt.wav", prompt_wav, "application/octet-stream")},
+#         stream=stream,   # 这是告诉 requests 库客户端也要流式接收
+#         timeout=300,
+#     )
+#     _last_cosy_ts = time.time()
+#     return resp
+
+
+def _cosyvoice_post(prompt_wav: io.BufferedIOBase, tts_text: str, prompt_text: str, stream: bool):
+    """复用全局 COSY_SESSION 发起请求。保持 keep-alive。"""
+    global _last_cosy_ts
+    resp = COSY_SESSION.post(
+        COSYVOICE_URL,
+        data={"tts_text": tts_text, "prompt_text": prompt_text},
+        files={"prompt_wav": ("prompt.wav", prompt_wav, "application/octet-stream")},
+        stream=stream,
+        timeout=300,
+    )
+    _last_cosy_ts = time.time()
+    return resp
+
+def _fade_in_bytes(head_bytes: bytes, sr: int, ms: int) -> bytes:
+    if ms <= 0 or not head_bytes:
+        return head_bytes
+    n = int(sr * ms / 1000)
+    buf = bytearray(head_bytes)
+    samples = min(len(buf) // 2, n)
+    for i in range(samples):
+        amp = i / float(samples)  # 0->1 线性
+        lo = buf[2 * i]
+        hi = buf[2 * i + 1]
+        s = (hi << 8) | lo
+        if s & 0x8000:
+            s = -((~s & 0xFFFF) + 1)
+        s = int(s * amp)
+        s = max(-32768, min(32767, s))
+        v = s & 0xFFFF
+        buf[2 * i] = v & 0xFF
+        buf[2 * i + 1] = (v >> 8) & 0xFF
+    return bytes(buf)
+
+
+def _fade_out_append(sr: int, ms: int) -> bytes:
+    """尾部追加近似静音的 ramp，避免突变。"""
+    if ms <= 0:
+        return b""
+    n = int(sr * ms / 1000)
+    return (np.zeros(n, dtype=np.int16)).tobytes()
+
+
+def cosyvoice_stream_pcm_from_bytes(
+        prompt_bytes: bytes, tts_text: str, prompt_text: str, req_id: str, apply_fade: bool = True
+) -> Iterator[bytes]:
+    """
+    旧的“连续流”模式：直接边到边转发 CosyVoice 的 PCM，
+    首包做淡入、尾部做淡出，段间可选守护静音（由调用方负责）。
+    """
+    resp = _cosyvoice_post(io.BytesIO(prompt_bytes), tts_text, prompt_text, stream=True)
+    if resp.status_code != 200:
+        detail = resp.text[:500]
+        logger.error(f"[TTS][{req_id}] HTTP {resp.status_code} body={detail}")
+        raise RuntimeError(f"CosyVoice 调用失败: HTTP {resp.status_code}, body={detail}")
+
+    try:
+        first = True
+        buf0 = b""
+        need_head_bytes = int(COSYVOICE_OUT_SR * FADE_MS / 1000) * 2
+
+        for chunk in resp.iter_content(STREAM_CHUNK_BYTES):
+            if not chunk:
+                continue
+            if apply_fade and first:
+                buf0 += chunk
+                if len(buf0) < need_head_bytes:
+                    continue  # 再攒一点
+                head = buf0[:need_head_bytes]
+                rest = buf0[need_head_bytes:]
+                head = _fade_in_bytes(head, COSYVOICE_OUT_SR, FADE_MS)
+                yield head
+                if rest:
+                    yield rest
+                first = False
+                buf0 = b""
+            else:
+                yield chunk
+
+        if apply_fade:
+            yield _fade_out_append(COSYVOICE_OUT_SR, FADE_MS)
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+def _synthesize_one_sentence_bytes(
+        prompt_bytes: bytes, tts_text: str, prompt_text: str, req_id: str
+) -> bytes:
+    """
+    ★ 单句合成：完整拉取成 PCM 字节，并在首尾做淡入/淡出。
+    返回：S16LE mono @ COSYVOICE_OUT_SR 的 bytes
+    """
+    resp = _cosyvoice_post(io.BytesIO(prompt_bytes), tts_text, prompt_text, stream=True)
+    if resp.status_code != 200:
+        detail = resp.text[:500]
+        raise RuntimeError(f"CosyVoice 调用失败: HTTP {resp.status_code}, body={detail}")
+    try:
+        chunks = []
+        need_head_bytes = max(1, int(COSYVOICE_OUT_SR * FADE_MS / 1000) * 2)
+        head_buf = b""
+        head_done = False
+        for chunk in resp.iter_content(STREAM_CHUNK_BYTES):
+            if not chunk:
+                continue
+            if not head_done and FADE_MS > 0:
+                head_buf += chunk
+                if len(head_buf) < need_head_bytes:
+                    continue
+                head = _fade_in_bytes(head_buf[:need_head_bytes], COSYVOICE_OUT_SR, FADE_MS)
+                rest = head_buf[need_head_bytes:]
+                chunks.append(head)
+                if rest:
+                    chunks.append(rest)
+                head_done = True
+                head_buf = b""
+            else:
+                chunks.append(chunk)
+        if FADE_MS > 0:
+            chunks.append(_fade_out_append(COSYVOICE_OUT_SR, FADE_MS))
+        return b"".join(chunks)
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+# ================== 新：帧化“逐句流” ==================
+# 帧头：MAGIC(4字节 'VSEG') + LEN(uint32 little-endian)，然后接 LEN 字节的句子 PCM
+MAGIC = b"VSEG"
+HDR_SIZE = 8
+
+
+def _frame_header(length: int) -> bytes:
+    return MAGIC + struct.pack("<I", int(length))
+
+
+def stream_sentences_as_framed(
+        prompt_bytes: bytes, segments: List[str], prompt_text: str, req_id: str
+) -> Iterator[bytes]:
+    """
+    ★ 逐句合成 -> 逐句输出（帧化）：
+    每句帧 = [ 'VSEG'(4) | len(uint32LE) | PCM bytes(len) ]
+    """
+    for i, seg in enumerate(segments):
+        logger.info(f"[TTS][{req_id}] sentence {i + 1}/{len(segments)}: {seg}")
+        pcm = _synthesize_one_sentence_bytes(prompt_bytes, seg, prompt_text, req_id)
+        yield _frame_header(len(pcm))
+        yield pcm
+
+
+# ================== 保活（可选） ==================
+def _get_any_prompt() -> Optional[Tuple[bytes, str]]:
+    with _REF_LOCK:
+        for _, ent in _REF_CACHE.items():
+            return ent.wav_bytes, ent.prompt_text
+    if WARMUP_SPK_ID:
+        try:
+            b, txt, _ = _get_ref_cached(WARMUP_SPK_ID)
+            return b, txt
+        except Exception:
+            return None
+    return None
+
+
+def _warm_once():
+    got = _get_any_prompt()
+    if not got:
+        return
+    b, txt = got
+    rid = f"warm-{_mk_req_id()}"
+    try:
+        resp = _cosyvoice_post(io.BytesIO(b), WARMUP_TEXT, txt, stream=True)
+        for _ in resp.iter_content(256):
+            break
+        try:
+            resp.close()
+        except Exception:
+            pass
+        logger.info(f"[WARMUP][{rid}] ok")
+    except Exception as e:
+        logger.warning(f"[WARMUP][{rid}] fail: {e}")
+
+
+def _keepalive_worker():
+    while True:
+        try:
+            if time.time() - _last_cosy_ts > KEEPALIVE_SECS:
+                _warm_once()
+        except Exception:
+            pass
+        time.sleep(max(10, KEEPALIVE_SECS // 2))
+
+
+if WARM_KEEPALIVE:
+    threading.Thread(target=_keepalive_worker, daemon=True).start()
+
+
+# ================== 健康检查 & Favicon ==================
+@app.get("/health")
+def health():
+    return {
+        "ok": True,
+        "funasr": FUNASR_WS_URL or "(disabled)",
+        "cosyvoice": COSYVOICE_URL,
+        "cache_size": len(_REF_CACHE),
+        "fade_ms": FADE_MS,
+        "guard_sil_ms": GUARD_SIL_MS,
+        "stream_chunk_bytes": STREAM_CHUNK_BYTES,
+    }
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_empty():
+    return Response(status_code=204)
+
+
+# ================== 说话人管理 ==================
+@app.get("/speakers")
+def speakers_list():
+    items = []
+    if os.path.isdir(SPEAKER_DIR):
+        for sid in os.listdir(SPEAKER_DIR):
+            d = spk_dir(sid)
+            if not os.path.isdir(d):
+                continue
+            meta = load_json(spk_meta_path(sid), {})
+            refp = spk_wav_path(sid)
+            has_ref = os.path.exists(refp)
+            size = os.path.getsize(refp) if has_ref else 0
+            items.append(
+                {
+                    "spk_id": sid,
+                    "has_ref": has_ref,
+                    "ref_size": size,
+                    "prompt_text": meta.get("prompt_text", ""),
+                    "created_at": meta.get("created_at"),
+                    "updated_at": meta.get("updated_at"),
+                }
+            )
+    items.sort(key=lambda x: (x.get("updated_at") or 0), reverse=True)
+    return {"items": items, "count": len(items)}
+
+
+@app.get("/speakers/{spk_id}")
+def speakers_get(spk_id: str):
+    meta = load_json(spk_meta_path(spk_id), None)
+    if not meta:
+        raise HTTPException(status_code=404, detail="spk_id 不存在")
+    return {
+        "spk_id": spk_id,
+        "meta": meta,
+        "has_ref": os.path.exists(spk_wav_path(spk_id)),
+    }
+
+
+@app.put("/speakers/{spk_id}")
+def speakers_update_text(spk_id: str, payload: Dict[str, Any] = Body(...)):
+    meta_p = spk_meta_path(spk_id)
+    meta = load_json(meta_p, None)
+    if not meta:
+        raise HTTPException(status_code=404, detail="spk_id 不存在")
+    new_text = (payload or {}).get("prompt_text", "")
+    if not new_text:
+        raise HTTPException(status_code=400, detail="prompt_text 不能为空")
+    meta["prompt_text"] = new_text
+    meta["updated_at"] = int(time.time())
+    save_json(meta_p, meta)
+    with _REF_LOCK:
+        ent = _REF_CACHE.get(spk_id)
+        if ent:
+            ent.prompt_text = new_text
+            ent.updated_at = meta["updated_at"]
+    return {"ok": True, "spk_id": spk_id, "prompt_text": new_text}
+
+# 新增：重命名说话人 ID，并可同时更新 prompt_text
+@app.put("/speakers/{spk_id}/rename")
+def speakers_rename(spk_id: str, payload: Dict[str, Any] = Body(...)):
+    """
+    将已有的说话人 spk_id 更名为新的 spk_id，可同时更新 prompt_text。
+
+    请求体参数：
+    - new_id: 新的 spk_id
+    - prompt_text: 更新后的参考文本（可留空，则保持原文本）
+
+    返回：{"ok": True, "spk_id": new_id, "prompt_text": prompt_text}
+    """
+    if payload is None:
+        raise HTTPException(status_code=400, detail="missing body")
+    new_id = (payload.get("new_id") or "").strip()
+    new_text = (payload.get("prompt_text") or "").strip()
+    if not new_id:
+        raise HTTPException(status_code=400, detail="new_id 不能为空")
+    # 如果只是更新文本而 id 不变，复用 update
+    if new_id == spk_id:
+        # 调用原有更新函数逻辑
+        if not new_text:
+            raise HTTPException(status_code=400, detail="prompt_text 不能为空")
+        meta_p = spk_meta_path(spk_id)
+        meta = load_json(meta_p, None)
+        if not meta:
+            raise HTTPException(status_code=404, detail="spk_id 不存在")
+        meta["prompt_text"] = new_text
+        meta["updated_at"] = int(time.time())
+        save_json(meta_p, meta)
+        with _REF_LOCK:
+            ent = _REF_CACHE.get(spk_id)
+            if ent:
+                ent.prompt_text = new_text
+                ent.updated_at = meta["updated_at"]
+        return {"ok": True, "spk_id": spk_id, "prompt_text": new_text}
+    # 检查旧 id 是否存在
+    old_dir = spk_dir(spk_id)
+    if not os.path.isdir(old_dir):
+        raise HTTPException(status_code=404, detail="spk_id 不存在")
+    # 检查新 id 是否已存在
+    new_dir = spk_dir(new_id)
+    if os.path.exists(new_dir):
+        raise HTTPException(status_code=400, detail="new_id 已存在")
+    # 重命名目录
+    try:
+        os.rename(old_dir, new_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"重命名失败: {e}")
+    # 更新 meta：如果 meta.json 存在则修改 prompt_text 与 updated_at
+    meta_p = spk_meta_path(new_id)
+    meta = load_json(meta_p, None) or {}
+    if new_text:
+        meta["prompt_text"] = new_text
+    # 如果没有 prompt_text 字段，则保证有空字符串
+    if "prompt_text" not in meta:
+        meta["prompt_text"] = new_text or ""
+    meta["updated_at"] = int(time.time())
+    save_json(meta_p, meta)
+    # 更新内存缓存
+    with _REF_LOCK:
+        ent = _REF_CACHE.pop(spk_id, None)
+        if ent:
+            ent.prompt_text = meta.get("prompt_text", "")
+            _REF_CACHE[new_id] = ent
+    return {"ok": True, "spk_id": new_id, "prompt_text": meta.get("prompt_text", "")}
+
+
+@app.delete("/speakers/{spk_id}")
+def speakers_delete(spk_id: str):
+    d = spk_dir(spk_id)
+    if not os.path.isdir(d):
+        raise HTTPException(status_code=404, detail="spk_id 不存在")
+    shutil.rmtree(d)
+    _invalidate_ref(spk_id)
+    return {"ok": True, "deleted": spk_id}
+
+
+@app.post("/speakers/register")
+async def speakers_register(
+        request: Request,
+        audio: UploadFile = File(...),
+        spk_id: Optional[str] = Form(None),
+        prompt_text: Optional[str] = Form(None),
+):
+    """
+    注册说话人：
+    - 上传参考音频（可容器格式，自动转 16k/单声道/PCM16）
+    - prompt_text 为空时尝试 FunASR 识别（未配置 FUNASR_WS_URL 则跳过）
+    - 保存到本地 data/speakers/<spk_id> 并写入内存缓存
+    """
+    req_id = _mk_req_id()
+    if not spk_id:
+        spk_id = uuid.uuid4().hex
+    d = spk_dir(spk_id)
+    os.makedirs(d, exist_ok=True)
+    tmp_raw = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_{audio.filename}")
+    tmp_16k = None
+    try:
+        with open(tmp_raw, "wb") as f:
+            f.write(await audio.read())
+        tmp_16k = (
+            ffmpeg_to_wav16(tmp_raw)
+            if need_ffmpeg(audio.filename, audio.content_type)
+            else ensure_wav_16k_mono_pcm16(tmp_raw)
+        )
+
+        if not prompt_text:
+            prompt_text = await funasr_recognize_from_wav16(tmp_16k, FUNASR_WS_URL)
+            logger.info(f"[REG][{req_id}] ASR='{prompt_text}'")
+        if not prompt_text:
+            raise HTTPException(status_code=502, detail="未提供参考文本，且 FunASR 未识别到文本")
+
+        shutil.copyfile(tmp_16k, spk_wav_path(spk_id))
+        now = int(time.time())
+        meta = {
+            "spk_id": spk_id,
+            "prompt_text": prompt_text,
+            "created_at": now,
+            "updated_at": now,
+        }
+        save_json(spk_meta_path(spk_id), meta)
+
+        with open(spk_wav_path(spk_id), "rb") as f:
+            b = f.read()
+        with _REF_LOCK:
+            if len(_REF_CACHE) >= _REF_MAX:
+                _REF_CACHE.pop(next(iter(_REF_CACHE)))
+            _REF_CACHE[spk_id] = _RefEntry(b, now, prompt_text)
+
+        return {"spk_id": spk_id, "prompt_text": prompt_text, "req_id": req_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"[/speakers/register][{req_id}] error")
+        return JSONResponse(status_code=500, content={"error": str(e), "req_id": req_id})
+    finally:
+        for p in (tmp_raw, tmp_16k):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+
+# ================== 零样本合成（上传参考音频）— 同步保存 WAV ==================
+def cosyvoice_infer_zero_shot_from_bytes(
+        prompt_bytes: bytes,
+        tts_text: str,
+        prompt_text: str,
+        out_wav: str,
+        req_id: str = "",
+) -> str:
+    """
+    用参考音频字节 + prompt_text 做 zero-shot 合成，写 WAV（S16LE/mono）。
+    - 期望 CosyVoice 返回 S16LE mono 的原始 PCM 流。
+    - 采样率优先从响应头 `X-Sample-Rate`/`X-Audio-Sample-Rate` 读取，否则使用 COSYVOICE_OUT_SR。
+    """
+    sess = COSY_SESSION
+    url = COSYVOICE_URL
+    default_sr = COSYVOICE_OUT_SR
+
+    resp = sess.post(
+        url,
+        data={"tts_text": tts_text, "prompt_text": prompt_text},
+        files={"prompt_wav": ("prompt.wav", io.BytesIO(prompt_bytes), "application/octet-stream")},
+        stream=True,
+        timeout=300,
+    )
+    if resp.status_code != 200:
+        detail = resp.text[:500]
+        logger.error(f"[TTS][{req_id}] HTTP {resp.status_code} body={detail}")
+        raise RuntimeError(f"CosyVoice 调用失败: HTTP {resp.status_code}, body={detail}")
+
+    try:
+        try:
+            sr = int(
+                resp.headers.get("X-Sample-Rate")
+                or resp.headers.get("X-Audio-Sample-Rate")
+                or default_sr
+            )
+        except Exception:
+            sr = default_sr
+
+        # 用标准库 wave 写，最小依赖
+        import wave
+
+        with wave.open(out_wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)  # s16le
+            w.setframerate(sr)
+            for chunk in resp.iter_content(1024):
+                if chunk:
+                    w.writeframes(chunk)
+
+        logger.info(f"[TTS][{req_id}] saved wav -> {out_wav} @ {sr}Hz")
+        return out_wav
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+# ================== 合成端点：上传参考音频 ==================
+@app.post("/clone")
+async def clone_voice(
+        request: Request,
+        audio: UploadFile = File(...),
+        text: str = Form(...),
+):
+    """
+    同步合成：上传参考音频 + 文本 -> 返回 WAV 文件
+    """
+    req_id = _mk_req_id()
+    tmp_raw = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_{audio.filename}")
+    tmp_16k = None
+    out_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_result.wav")
+    try:
+        with open(tmp_raw, "wb") as f:
+            f.write(await audio.read())
+        tmp_16k = (
+            ffmpeg_to_wav16(tmp_raw)
+            if need_ffmpeg(audio.filename, audio.content_type)
+            else ensure_wav_16k_mono_pcm16(tmp_raw)
+        )
+        asr_text = await funasr_recognize_from_wav16(tmp_16k, FUNASR_WS_URL)
+        if not asr_text:
+            raise HTTPException(status_code=502, detail="FunASR 未识别到文本")
+        with open(tmp_16k, "rb") as f:
+            prompt_bytes = f.read()
+        cosyvoice_infer_zero_shot_from_bytes(prompt_bytes, text, asr_text, out_path, req_id)
+        return FileResponse(
+            out_path, media_type="audio/wav", filename="result.wav", headers={"X-Request-ID": req_id}
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"[/clone][{req_id}] error")
+        return JSONResponse(status_code=500, content={"error": str(e), "req_id": req_id})
+    finally:
+        for p in (tmp_raw, tmp_16k):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+
+@app.post("/clone_stream")
+async def clone_voice_stream(
+        request: Request,
+        audio: UploadFile = File(...),
+        text: str = Form(...),
+        framed: int = Query(1, description="1=按句帧化输出; 0=原始连续PCM流（兼容）"),
+):
+    """
+    兼容：上传参考音频的流式合成
+    - 默认 framed=1：逐句帧化输出（推荐）
+    - framed=0：原始连续 PCM 流（legacy）
+    """
+    req_id = _mk_req_id()
+    tmp_raw = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_{audio.filename}")
+    tmp_16k = None
+    try:
+        with open(tmp_raw, "wb") as f:
+            f.write(await audio.read())
+        tmp_16k = (
+            ffmpeg_to_wav16(tmp_raw)
+            if need_ffmpeg(audio.filename, audio.content_type)
+            else ensure_wav_16k_mono_pcm16(tmp_raw)
+        )
+        asr_text = await funasr_recognize_from_wav16(tmp_16k, FUNASR_WS_URL)
+        if not asr_text:
+            raise HTTPException(status_code=502, detail="FunASR 未识别到文本")
+        with open(tmp_16k, "rb") as f:
+            prompt_bytes = f.read()
+
+        segs = split_for_streaming(text)
+        if not segs:
+            raise HTTPException(status_code=400, detail="文本为空")
+
+        if framed:
+            # ★ 帧化句流
+            def body_iter():
+                for chunk in stream_sentences_as_framed(prompt_bytes, segs, asr_text, req_id):
+                    yield chunk
+
+            headers = {
+                "X-Audio-Sample-Rate": str(COSYVOICE_OUT_SR),
+                "X-Sample-Rate": str(COSYVOICE_OUT_SR),
+                "X-Audio-Sample-Format": "s16le",
+                "X-ASR-Text-B64": base64.b64encode(asr_text.encode("utf-8")).decode("ascii"),
+                "X-Request-ID": req_id,
+                "X-Segments": str(len(segs)),
+                "X-Stream-Framed": "vseg8",
+                "Cache-Control": "no-store",
+            }
+            return StreamingResponse(body_iter(), media_type="application/octet-stream", headers=headers)
+
+        # 兼容：连续流 legacy
+        first_resp = _cosyvoice_post(io.BytesIO(prompt_bytes), segs[0], asr_text, stream=True)
+        if first_resp.status_code != 200:
+            detail = first_resp.text[:500]
+            first_resp.close()
+            raise HTTPException(status_code=502, detail=f"CosyVoice返回{first_resp.status_code}：{detail}")
+
+        def body_iter_legacy():
+            try:
+                first = True
+                buf0 = b""
+                need_head = int(COSYVOICE_OUT_SR * FADE_MS / 1000) * 2
+                for chunk in first_resp.iter_content(STREAM_CHUNK_BYTES):
+                    if not chunk:
+                        continue
+                    if first and FADE_MS > 0:
+                        buf0 += chunk
+                        if len(buf0) < need_head:
+                            continue
+                        head = _fade_in_bytes(buf0[:need_head], COSYVOICE_OUT_SR, FADE_MS)
+                        yield head
+                        rest = buf0[need_head:]
+                        if rest:
+                            yield rest
+                        first = False
+                        buf0 = b""
+                    else:
+                        yield chunk
+                if FADE_MS > 0:
+                    yield _fade_out_append(COSYVOICE_OUT_SR, FADE_MS)
+
+                guard = b"\x00" * (int(COSYVOICE_OUT_SR * (GUARD_SIL_MS / 1000.0)) * 2)
+                for seg in segs[1:]:
+                    if guard:
+                        yield guard
+                    for c in cosyvoice_stream_pcm_from_bytes(prompt_bytes, seg, asr_text, req_id, apply_fade=True):
+                        yield c
+            finally:
+                try:
+                    first_resp.close()
+                except Exception:
+                    pass
+
+        headers = {
+            "X-Audio-Sample-Rate": str(COSYVOICE_OUT_SR),
+            "X-Sample-Rate": str(COSYVOICE_OUT_SR),
+            "X-Audio-Sample-Format": "s16le",
+            "X-ASR-Text-B64": base64.b64encode(asr_text.encode("utf-8")).decode("ascii"),
+            "X-Request-ID": req_id,
+            "X-Segments": str(len(segs)),
+            "Cache-Control": "no-store",
+        }
+        return StreamingResponse(body_iter_legacy(), media_type="application/octet-stream", headers=headers)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"[/clone_stream][{req_id}] error")
+        return JSONResponse(status_code=500, content={"error": str(e), "req_id": req_id})
+    finally:
+        for p in (tmp_raw, tmp_16k):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+
+# ================== 合成：spk_id（非流式/流式） ==================
+@app.post("/synthesize")
+def tts_with_spkid(spk_id: str = Form(...), text: str = Form(...)):
+    """
+    非流式：合成完整 WAV 后再返回
+    """
+    prompt_bytes, prompt_text, _ = _get_ref_cached(spk_id)
+    out_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_tts.wav")
+    req_id = _mk_req_id()
+    try:
+        resp = _cosyvoice_post(io.BytesIO(prompt_bytes), text, prompt_text, stream=True)
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=resp.text[:500])
+        pcm = b"".join(resp.iter_content(1024))
+        pcm_np = np.frombuffer(pcm, dtype=np.int16)
+        sf.write(out_wav := out_path, pcm_np, samplerate=COSYVOICE_OUT_SR, subtype="PCM_16")
+        return FileResponse(
+            out_wav, media_type="audio/wav", filename="tts.wav", headers={"X-Request-ID": req_id}
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"[/synthesize][{req_id}] error")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/synthesize_stream")
+def tts_with_spkid_stream(
+        spk_id: str = Form(...),
+        text: str = Form(...),
+        framed: int = Query(1, description="1=按句帧化输出（默认）; 0=原始连续PCM流（兼容）"),
+):
+# @app.post("/synthesize_stream")
+# def tts_with_spkid_stream(
+#         spk_id: str = Body(...),  # <--- 改成 Body
+#         text: str = Body(...),    # <--- 改成 Body
+#         framed: int = Query(1, description="1=按句帧化输出（默认）; 0=原始连续PCM流（兼容）"),
+# ):
+    """
+    流式：默认“按句帧化”，逐句合成/逐句播放。
+    - framed=1：推荐，句子完整，边界平滑，不会滋滋
+    - framed=0：兼容旧的连续 PCM 流
+    """
+    prompt_bytes, prompt_text, _ = _get_ref_cached(spk_id)
+    segs = split_for_streaming(text)
+    if not segs:
+        raise HTTPException(status_code=400, detail="文本为空")
+    req_id = _mk_req_id()
+
+    if framed:
+        # ★ 帧化句流（默认）
+        def body_iter():
+            for chunk in stream_sentences_as_framed(prompt_bytes, segs, prompt_text, req_id):
+                yield chunk
+
+        headers = {
+            "X-Audio-Sample-Rate": str(COSYVOICE_OUT_SR),
+            "X-Sample-Rate": str(COSYVOICE_OUT_SR),
+            "X-Audio-Sample-Format": "s16le",
+            "X-ASR-Text-B64": base64.b64encode(prompt_text.encode("utf-8")).decode("ascii"),
+            "X-Request-ID": req_id,
+            "X-Segments": str(len(segs)),
+            "X-Stream-Framed": "vseg8",
+            "Cache-Control": "no-store",
+        }
+        return StreamingResponse(body_iter(), media_type="application/octet-stream", headers=headers)
+
+    # ---------- 兼容：连续 PCM 流 legacy ----------
+    first_resp = _cosyvoice_post(io.BytesIO(prompt_bytes), segs[0], prompt_text, stream=True)
+    if first_resp.status_code != 200:
+        detail = first_resp.text[:500]
+        first_resp.close()
+        raise HTTPException(status_code=502, detail=f"CosyVoice返回{first_resp.status_code}：{detail}")
+
+    def body_iter_legacy():
+        try:
+            first = True
+            buf0 = b""
+            need_head = int(COSYVOICE_OUT_SR * FADE_MS / 1000) * 2
+            for chunk in first_resp.iter_content(STREAM_CHUNK_BYTES):
+                if not chunk:
+                    continue
+                if first and FADE_MS > 0:
+                    buf0 += chunk
+                    if len(buf0) < need_head:
+                        continue
+                    head = _fade_in_bytes(buf0[:need_head], COSYVOICE_OUT_SR, FADE_MS)
+                    yield head
+                    rest = buf0[need_head:]
+                    if rest:
+                        yield rest
+                    first = False
+                    buf0 = b""
+                else:
+                    yield chunk
+            if FADE_MS > 0:
+                yield _fade_out_append(COSYVOICE_OUT_SR, FADE_MS)
+
+            guard = b"\x00" * (int(COSYVOICE_OUT_SR * (GUARD_SIL_MS / 1000.0)) * 2)
+            for seg in segs[1:]:
+                if guard:
+                    yield guard
+                for c in cosyvoice_stream_pcm_from_bytes(prompt_bytes, seg, prompt_text, req_id, apply_fade=True):
+                    yield c
+        finally:
+            try:
+                first_resp.close()
+            except Exception:
+                pass
+
+    headers = {
+        "X-Audio-Sample-Rate": str(COSYVOICE_OUT_SR),
+        "X-Sample-Rate": str(COSYVOICE_OUT_SR),
+        "X-Audio-Sample-Format": "s16le",
+        "X-ASR-Text-B64": base64.b64encode(prompt_text.encode("utf-8")).decode("ascii"),
+        "X-Request-ID": req_id,
+        "X-Segments": str(len(segs)),
+        "Cache-Control": "no-store",
+    }
+    return StreamingResponse(body_iter_legacy(), media_type="application/octet-stream", headers=headers)
+
+
+# ======== 新增：/chat/start 保存系统提示词 ========
+@app.post("/chat/start")
+def chat_start(user_id: str = Form(...), system_prompt: str = Form("")):
+    s = _sess_get(user_id)
+    s["system_prompt"] = system_prompt or ""
+    # 不重置已有 conversation_id；如需重置可传 reset=1
+    return {"ok": True, "user_id": user_id, "conversation_id": s.get("conversation_id")}
+
+
+# ======== 新增：/chat/ask_tts_stream  Dify→句缓冲→CosyVoice 按句帧化 ========
+@app.post("/chat/ask_tts_stream")
+def chat_ask_tts_stream(
+        spk_id: str = Form(...),
+        user_id: str = Form(...),
+        user_text: str = Form(...),  # 这就是 FunASR 最终识别的这句
+):
+    """
+    关键桥接接口：
+    - 读取 user_id 的 system_prompt / conversation_id
+    - 连接 Dify SSE，边流 token 边句缓冲
+    - 每句调用 CosyVoice 合成，使用我们统一的 VSEG 帧化格式逐句下发
+    - 若有 WS 在线，将 llm_partial（token）推给前端更新打字效果
+    - 前端若中断（AbortController），此生成器将自然结束
+    """
+    prompt_bytes, prompt_text, _ = _get_ref_cached(spk_id)
+    sess = _sess_get(user_id)
+    system_prompt = sess.get("system_prompt", "")
+    conv_id = sess.get("conversation_id")
+
+    req_id = _mk_req_id()
+
+    # 合成时使用的标点，以便判定句子结束
+    punct = SENT_STRONG + (SENT_WEAK if USE_WEAK else "")
+
+    def body_iter():
+        """
+        内部生成器：迭代大模型 token，按句子切分并请求 CosyVoice 合成，逐句输出。
+        同时在开始与结束时更新 _TTS_ACTIVE[user_id] 计数。
+        当 _TTS_ACTIVE[user_id] > 0 时，会阻断 ASR 层传递 asr_final 事件，避免流式回答期间
+        的语音识别结果误作下一轮输入。
+        """
+        # 缓存当前句子的 token 序列
+        sent_buf: List[str] = []
+        # 标记本次流式是否已在 _TTS_ACTIVE 中计数
+        tts_marked = False
+        try:
+            # 在开始流式响应前，增加 TTS 活动计数
+            # 避免多线程并发问题，使用 setdefault+incr
+            _TTS_ACTIVE[user_id] = _TTS_ACTIVE.get(user_id, 0) + 1
+            tts_marked = True
+            # 连接 Dify，逐 token 读取
+            tokens = dify_stream_chat(user_text, system_prompt, conv_id, user_id)
+            for ev in tokens:
+                et = ev.get("event")
+                if et == "conv":
+                    # 更新会话 ID
+                    _sess_set(user_id, conversation_id=ev.get("id"))
+                elif et == "token":
+                    t = ev.get("text", "")
+                    if not t:
+                        continue
+                    # 推送当前 token 到所有在线 WS，实现流式字幕
+                    ws_list = _WS.get(user_id) or []
+                    for _ws in list(ws_list):
+                        try:
+                            asyncio.run(_ws.send_text(json.dumps({"type": "llm_partial", "text": t})))
+                        except Exception:
+                            pass
+                    sent_buf.append(t)
+                    tail = "".join(sent_buf)
+                    # 检查末尾是否含标点，切句
+                    if any(p in tail[-3:] for p in punct):
+                        text_piece = tail.strip()
+                        if text_piece:
+                            pcm = _synthesize_one_sentence_bytes(prompt_bytes, text_piece, prompt_text, req_id)
+                            # 帧化输出
+                            yield _frame_header(len(pcm))
+                            yield pcm
+                        sent_buf.clear()
+                elif et == "done":
+                    break
+            # 处理最后一段尾巴
+            tail = "".join(sent_buf).strip()
+            if tail:
+                # 提醒前端行结束
+                ws_list = _WS.get(user_id) or []
+                for _ws in list(ws_list):
+                    try:
+                        asyncio.run(_ws.send_text(json.dumps({"type": "llm_partial", "text": "\n"})))
+                    except Exception:
+                        pass
+                pcm = _synthesize_one_sentence_bytes(prompt_bytes, tail, prompt_text, req_id)
+                yield _frame_header(len(pcm))
+                yield pcm
+        except GeneratorExit:
+            # 客户端中断
+            logger.info(f"[/chat/ask_tts_stream][{req_id}] client aborted")
+        except Exception as e:
+            logger.exception(f"[/chat/ask_tts_stream][{req_id}] error: {e}")
+        finally:
+            # 流式结束或中断时，延迟减少 TTS 活动计数。由于 FunASR 识别存在延迟，
+            # 若立即取消屏蔽会导致上一轮的 asr_final 被误认为新输入。
+            if tts_marked:
+                def dec_tts():
+                    try:
+                        cnt = _TTS_ACTIVE.get(user_id, 0)
+                        if cnt > 1:
+                            _TTS_ACTIVE[user_id] = cnt - 1
+                        else:
+                            _TTS_ACTIVE.pop(user_id, None)
+                    except Exception:
+                        pass
+                # 如果设置了延迟，则启动定时器；否则立即执行
+                try:
+                    delay = POST_STREAM_DELAY_S
+                except Exception:
+                    delay = 0.0
+                if delay and delay > 0:
+                    try:
+                        threading.Timer(delay, dec_tts).start()
+                    except Exception:
+                        # 回退到立即执行
+                        dec_tts()
+                else:
+                    dec_tts()
+
+    headers = {
+        "X-Audio-Sample-Rate": str(COSYVOICE_OUT_SR),
+        "X-Sample-Rate": str(COSYVOICE_OUT_SR),
+        "X-Audio-Sample-Format": "s16le",
+        "X-Request-ID": req_id,
+        "X-Stream-Framed": "vseg8",
+        "Cache-Control": "no-store",
+    }
+    return StreamingResponse(body_iter(), media_type="application/octet-stream", headers=headers)
+
+
+# ======== 新增：WS /talk/ws  上行：PCM16  下行：ASR文本、LLM部分文本 ========
+@app.websocket("/talk/ws")
+async def talk_ws(ws: WebSocket):
+    """
+    - 客户端连接后，先发 {"type":"start","user_id":"xxx"}，之后源源不断发二进制 PCM16（16k mono）
+    - 停止说话发 {"type":"stop"}，服务端发送 is_speaking=False，等待 FunASR 返回 final
+    - 服务端在过程中向客户端推送：
+        {"type":"asr_partial","text":"..."} / {"type":"asr_final","text":"..."}
+      （llm_partial 在 /chat/ask_tts_stream 中也会通过此 WS 推回前端）
+    """
+    await ws.accept()
+    user_id = None
+    _asr = None  # FunASR WS
+    ssl_ctx = None
+
+    async def asr_reader():
+        """
+        后台协程：从 FunASR 接收识别结果并转发到前端。
+        当 _TTS_ACTIVE[user_id] > 0 时，抑制发送 asr_final 事件（终止
+        标志），避免流式回答期间的语音识别被当作新一轮输入。
+        """
+        nonlocal _asr
+        try:
+            while True:
+                msg = await _asr.recv()
+                try:
+                    data = json.loads(msg)
+                except Exception:
+                    continue
+                # 文本内容
+                text = data.get("text", "")
+                if text:
+                    try:
+                        await ws.send_text(json.dumps({"type": "asr_partial", "text": text}))
+                    except Exception:
+                        pass
+                # 如果是最终结果，根据 TTS 活动状态决定是否转发
+                if data.get("is_final", False):
+                    try:
+                        # 如果当前有活动的 TTS 流，则不要发送最终结果
+                        # user_id 在 talk_ws 外层作用域
+                        if _TTS_ACTIVE.get(user_id or "", 0) > 0:
+                            continue
+                        await ws.send_text(json.dumps({"type": "asr_final", "text": text}))
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    try:
+        while True:
+            try:
+                data = await ws.receive()
+            except WebSocketDisconnect:
+                break
+
+            if data["type"] != "websocket.receive":
+                continue
+
+            if (b := data.get("bytes")) is not None:
+                # 把 PCM16 直接喂给 FunASR
+                if _asr:
+                    await _asr.send(b)
+                continue
+
+            t = data.get("text")
+            if not t:
+                continue
+            try:
+                obj = json.loads(t)
+            except Exception:
+                continue
+
+            typ = obj.get("type")
+            if typ == "start":
+                user_id = obj.get("user_id") or f"u-{uuid.uuid4().hex[:8]}"
+                # 注册 WS 到 _WS 映射（可能已有其他连接）
+                lst = _WS.get(user_id)
+                if lst:
+                    lst.append(ws)
+                else:
+                    _WS[user_id] = [ws]
+                # 建立到 FunASR 的 WS 连接
+                if FUNASR_WS_URL.startswith("wss://"):
+                    ssl_ctx = ssl.SSLContext();
+                    ssl_ctx.check_hostname = False;
+                    ssl_ctx.verify_mode = ssl.CERT_NONE
+                _asr = await websockets.connect(FUNASR_WS_URL, subprotocols=["binary"], ping_interval=None, ssl=ssl_ctx)
+                # 发送 config（在线/离线都可工作；这里沿用离线参数组）
+                first_msg = {
+                    "mode": "offline",
+                    "chunk_size": CHUNK_SIZE,
+                    "chunk_interval": CHUNK_INTERVAL,
+                    "encoder_chunk_look_back": ENC_CHUNK_LOOK_BACK,
+                    "decoder_chunk_look_back": DEC_CHUNK_LOOK_BACK,
+                    "audio_fs": 16000,
+                    "wav_name": "mic",
+                    "wav_format": "pcm",
+                    "is_speaking": True,
+                    "hotwords": "",
+                    "itn": USE_ITN,
+                }
+                await _asr.send(json.dumps(first_msg))
+                # 起一个后台读协程
+                asyncio.create_task(asr_reader())
+
+            elif typ == "stop":
+                # 触发端点
+                if _asr:
+                    try:
+                        await _asr.send(json.dumps({"is_speaking": False}))
+                    except Exception:
+                        pass
+
+            elif typ == "interrupt":
+                # 给前端一个回执（前端会自己 abort HTTP TTS 流）
+                await ws.send_text(json.dumps({"type": "interrupted"}))
+
+    finally:
+        # 连接关闭：从 _WS 中移除此 ws
+        try:
+            if user_id:
+                lst = _WS.get(user_id)
+                if lst:
+                    try:
+                        lst.remove(ws)
+                    except ValueError:
+                        pass
+                    if not lst:
+                        _WS.pop(user_id, None)
+        except Exception:
+            pass
+
+
+# ======== 新增：WS /chat/ws 用于推送 LLM 文本（文本聊天也适用） ========
+@app.websocket("/chat/ws")
+async def chat_msg_ws(ws: WebSocket):
+    """
+    前端可在文本模式下连接此 WS，用于接收 llm_partial 事件。
+    客户端需先发送 {"type":"start","user_id":"..."} 注册标识。
+    发送 {"type":"interrupt"} 可提示后端中止（效果等同于 talk/ws）。
+    """
+    await ws.accept()
+    user_id = None
+    try:
+        while True:
+            try:
+                data = await ws.receive()
+            except WebSocketDisconnect:
+                break
+            if data["type"] != "websocket.receive":
+                continue
+            text = data.get("text")
+            if not text:
+                continue
+            try:
+                obj = json.loads(text)
+            except Exception:
+                continue
+            typ = obj.get("type")
+            if typ == "start":
+                user_id = obj.get("user_id") or f"u-{uuid.uuid4().hex[:8]}"
+                # 注册 WS 到 _WS 映射
+                lst = _WS.get(user_id)
+                if lst:
+                    lst.append(ws)
+                else:
+                    _WS[user_id] = [ws]
+            elif typ == "interrupt":
+                # 给前端一个确认
+                try:
+                    await ws.send_text(json.dumps({"type": "interrupted"}))
+                except Exception:
+                    pass
+    finally:
+        # 关闭连接，移除 ws；/chat/ws 不涉及 _asr
+        try:
+            if user_id:
+                lst = _WS.get(user_id)
+                if lst:
+                    try:
+                        lst.remove(ws)
+                    except ValueError:
+                        pass
+                    if not lst:
+                        _WS.pop(user_id, None)
+        except Exception:
+            pass
+        # 仅关闭自身 WebSocket
+        try:
+            await ws.close()
+        except Exception:
+            pass
+# ================== 入口提示 ==================
+# 启动命令（示例）：
+# uvicorn serve05:app --host 0.0.0.0 --port 7002 --reload

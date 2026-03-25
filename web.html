@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="zh">
+<head>
+    <meta charset="utf-8"/>
+    <title>Voice AI | 多模态梦幻工作台 V4.0 (全功能生产版)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dream: { bg: '#0B0D17', glass: 'rgba(255, 255, 255, 0.03)', border: 'rgba(255, 255, 255, 0.08)', text: '#E2E8F0' }
+                    },
+                    animation: {
+                        'blob': 'blob 15s infinite',
+                        'float': 'float 6s ease-in-out infinite',
+                        'fade-in': 'fadeIn 0.4s ease-out forwards',
+                        'slide-up': 'slideUp 0.3s ease-out forwards',
+                    },
+                    keyframes: {
+                        blob: {
+                            '0%': { transform: 'translate(0px, 0px) scale(1)' },
+                            '33%': { transform: 'translate(30px, -50px) scale(1.1)' },
+                            '66%': { transform: 'translate(-20px, 20px) scale(0.9)' },
+                            '100%': { transform: 'translate(0px, 0px) scale(1)' },
+                        },
+                        float: { '0%, 100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-5px)' } },
+                        fadeIn: { '0%': { opacity: '0', transform: 'translateY(10px)' }, '100%': { opacity: '1', transform: 'translateY(0)' } },
+                        slideUp: { '0%': { opacity: '0', transform: 'translate(-50%, 20px)' }, '100%': { opacity: '1', transform: 'translate(-50%, 0)' } }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(167, 139, 250, 0.5); }
+
+        body { background-color: #0B0D17; color: #E2E8F0; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+
+        .aurora-bg { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -1; overflow: hidden; background: #0B0D17; }
+        .aurora-bg .blob { position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.5; mix-blend-mode: screen; }
+        .aurora-bg .blob-1 { top: -10%; left: -10%; width: 60vw; height: 60vw; background: #4C1D95; animation: blob 20s infinite alternate; }
+        .aurora-bg .blob-2 { bottom: -20%; right: -10%; width: 50vw; height: 50vw; background: #0E7490; animation: blob 25s infinite alternate-reverse; }
+        .aurora-bg .blob-3 { top: 40%; left: 30%; width: 40vw; height: 40vw; background: #9D174D; animation: blob 22s infinite 2s; opacity: 0.3; }
+
+        .glass-card {
+            background: linear-gradient(135deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%);
+            backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255,255,255,0.08); border-top: 1px solid rgba(255,255,255,0.15); border-left: 1px solid rgba(255,255,255,0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3); border-radius: 24px; transition: all 0.3s ease;
+        }
+        .glass-card:hover { box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.4); border-color: rgba(167, 139, 250, 0.3); }
+
+        .dream-input { background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.1); color: #F8FAFC; border-radius: 16px; transition: all 0.3s ease; width: 100%; padding: 12px 16px; }
+        .dream-input:focus { outline: none; background: rgba(255, 255, 255, 0.05); border-color: rgba(167, 139, 250, 0.5); box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.15); }
+
+        .btn-dream { background: linear-gradient(135deg, #818CF8 0%, #C084FC 100%); color: white; border: none; font-weight: 500; box-shadow: 0 4px 15px rgba(139, 92, 246, 0.3); transition: all 0.3s ease; border-radius: 16px; padding: 12px 24px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn-dream:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(139, 92, 246, 0.5); background: linear-gradient(135deg, #8B5CF6 0%, #D8B4FE 100%); }
+
+        .btn-glass { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #E2E8F0; transition: all 0.3s ease; border-radius: 16px; padding: 12px 24px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn-glass:hover { background: rgba(255, 255, 255, 0.15); transform: translateY(-1px); }
+
+        .nav-item { padding: 12px 20px; border-radius: 16px; cursor: pointer; transition: all 0.3s; margin-bottom: 8px; font-size: 15px; color: #CBD5E1; display: flex; align-items: center; gap: 12px; }
+        .nav-item:hover { background: rgba(255,255,255,0.05); color: #fff; }
+        .nav-item.active { background: linear-gradient(90deg, rgba(139,92,246,0.2) 0%, rgba(255,255,255,0) 100%); color: #C084FC; border-left: 3px solid #C084FC; font-weight: 600; }
+
+        .tab-btn { background: none; border: none; color: #94A3B8; font-size: 15px; padding: 12px 24px; cursor: pointer; position: relative; transition: 0.3s; font-weight: 500; }
+        .tab-btn:hover { color: #fff; }
+        .tab-btn.active { color: #C084FC; }
+        .tab-btn.active::after { content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: #C084FC; box-shadow: 0 0 10px #C084FC; }
+        .tab-content { display: none; animation: fadeIn 0.4s ease; }
+        .tab-content.active { display: block; }
+
+        #toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,0.1); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.2); color: white; padding: 12px 24px; border-radius: 50px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); z-index: 9999; display: none; align-items: center; gap: 8px; }
+    </style>
+</head>
+<body class="h-screen flex flex-col relative w-full">
+
+    <div class="aurora-bg">
+        <div class="blob blob-1"></div><div class="blob blob-2"></div><div class="blob blob-3"></div>
+    </div>
+
+    <div id="login-view" class="absolute inset-0 z-50 flex items-center justify-center backdrop-blur-sm transition-opacity duration-500">
+        <div class="glass-card p-10 w-[420px] flex flex-col gap-6 transform transition-all">
+            <div class="text-center">
+                <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-[0_4px_20px_rgba(192,132,252,0.4)] text-white text-3xl mb-4 animate-float">
+                    <i class="fa-solid fa-infinity"></i>
+                </div>
+                <h2 class="text-2xl font-bold tracking-wider">Nexus <span class="font-light">AI</span></h2>
+                <p id="login-hint" class="text-sm text-indigo-300 mt-2 opacity-80">系统初始化：请设置管理员账号</p>
+            </div>
+            
+            <div class="flex flex-col gap-4">
+                <input type="text" id="login-user" placeholder="输入用户账号" value="admin" class="dream-input text-slate-200" />
+                
+                <div class="relative w-full">
+                    <input type="password" id="login-pwd" placeholder="输入控制台密钥..." class="dream-input pr-12" />
+                    <button type="button" onclick="togglePwd()" class="absolute right-4 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-white transition-colors">
+                        <i class="fa-solid fa-eye-slash" id="eye-icon"></i>
+                    </button>
+                </div>
+                
+                <button id="btn-login-submit" onclick="handleLogin()" class="btn-dream mt-2 w-full"><i class="fa-solid fa-bolt"></i> 激活并进入平台</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="app-view" class="hidden flex-1 flex p-4 md:p-6 lg:p-8 gap-6 h-full w-full opacity-0 transition-opacity duration-500 z-10">
+        
+        <div class="glass-card w-[280px] flex-shrink-0 flex flex-col p-4 h-full">
+            <div class="flex items-center gap-3 px-4 py-6 mb-2">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-400 to-fuchsia-400 flex items-center justify-center text-white"><i class="fa-solid fa-infinity text-sm"></i></div>
+                <span class="font-bold text-lg tracking-wide">Nexus</span>
+            </div>
+
+            <div class="flex-1 overflow-y-auto flex flex-col gap-1 pr-2">
+                <div class="text-[11px] text-slate-500 font-semibold px-4 mt-2 mb-2 uppercase tracking-widest">核心引擎 (Core)</div>
+                <div class="nav-item active" onclick="switchModule('voice', this)"><i class="fa-solid fa-microphone-lines w-5 text-center"></i> 语音处理引擎</div>
+                <div class="nav-item" onclick="switchModule('virtual', this)"><i class="fa-solid fa-user-astronaut w-5 text-center"></i> 虚拟人与空间</div>
+                <div class="nav-item" onclick="switchModule('interact', this)"><i class="fa-solid fa-hand-sparkles w-5 text-center"></i> 多模态交互</div>
+                
+                <div class="text-[11px] text-slate-500 font-semibold px-4 mt-6 mb-2 uppercase tracking-widest">数据沉淀 (Data)</div>
+                <div class="nav-item" onclick="switchModule('emotion_map', this)"><i class="fa-solid fa-map-location-dot w-5 text-center"></i> 情感地图</div>
+                <div class="nav-item" onclick="switchModule('memory', this)"><i class="fa-solid fa-brain w-5 text-center"></i> 记忆载体</div>
+                
+                <div class="text-[11px] text-slate-500 font-semibold px-4 mt-6 mb-2 uppercase tracking-widest">系统 (System)</div>
+                <div class="nav-item" onclick="switchModule('settings', this)"><i class="fa-solid fa-sliders w-5 text-center"></i> 平台设置 & API</div>
+            </div>
+            
+            <div class="mt-auto pt-4 border-t border-white/10 px-4">
+                <div class="flex items-center gap-3 text-sm text-slate-400 cursor-pointer hover:text-white transition-colors" onclick="logout()">
+                    <i class="fa-solid fa-arrow-right-from-bracket"></i> 退出账号
+                </div>
+            </div>
+        </div>
+
+        <div class="flex-1 flex flex-col h-full min-w-0 relative">
+            
+            <div id="module-overview" class="flex flex-col h-full animate-fade-in">
+                <div class="glass-card p-8 mb-6 bg-white/[0.02] flex-shrink-0">
+                    <h1 id="module-title" class="text-3xl font-bold text-white mb-3 flex items-center gap-3">加载中...</h1>
+                    <p id="module-desc" class="text-slate-400 text-base">...</p>
+                </div>
+                <div id="cards-container" class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6 overflow-y-auto pb-6 pr-2 content-start"></div>
+            </div>
+
+            <div id="workspace-studio" class="hidden flex-col h-full animate-fade-in glass-card">
+                <div class="px-6 py-4 border-b border-white/10 flex items-center gap-4 bg-white/[0.01]">
+                    <button onclick="closeWorkspace()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors text-slate-300 hover:text-white"><i class="fa-solid fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-semibold tracking-wide">语音服务 Studio</h2>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">已连接后端服务</span>
+                </div>
+
+                <div class="flex border-b border-white/5 px-6 pt-2 bg-black/20">
+                    <button class="tab-btn active" onclick="switchWorkspaceTab('tts')"><i class="fa-solid fa-file-audio mr-2"></i>语音合成 (TTS)</button>
+                    <button class="tab-btn" onclick="switchWorkspaceTab('clone')"><i class="fa-solid fa-dna mr-2"></i>声纹克隆 (Clone)</button>
+                    <button class="tab-btn" onclick="switchWorkspaceTab('asr')"><i class="fa-solid fa-wave-square mr-2"></i>实时识别 (ASR)</button>
+                </div>
+
+                <div class="flex-1 p-8 overflow-y-auto">
+                    
+                    <div id="ws-tts" class="tab-content active space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-2">选择驱动声纹</label>
+                                <select id="tts_spk" class="dream-input"><option value="">拉取中...</option></select>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-2">生成模式</label>
+                                <select id="tts_mode" class="dream-input">
+                                    <option value="1">帧化流式输出 (推荐 VSEG)</option>
+                                    <option value="0">原始连续 PCM 流 (兼容)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-2">合成文本内容</label>
+                            <textarea id="tts_text" rows="5" class="dream-input resize-none" placeholder="输入你想让虚拟人说的话..."></textarea>
+                        </div>
+                        <div class="flex gap-4 pt-2">
+                            <button id="btn_synth_stream" class="btn-dream"><i class="fa-solid fa-play"></i> 开始合成音频</button>
+                            <button id="btn_stop_stream" class="btn-glass text-rose-300 hover:text-rose-400 hover:border-rose-400/50"><i class="fa-solid fa-stop"></i> 强制终止流式输出</button>
+                        </div>
+                    </div>
+
+                    <div id="ws-clone" class="tab-content space-y-6 max-w-5xl">
+                        <div class="relative border-2 border-dashed border-white/10 rounded-2xl p-12 text-center hover:border-fuchsia-400/50 hover:bg-fuchsia-400/5 cursor-pointer transition-all">
+                            <input type="file" id="reg_file" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" accept="audio/*">
+                            <div class="w-16 h-16 mx-auto rounded-full bg-white/5 flex items-center justify-center text-2xl text-fuchsia-300 mb-4"><i class="fa-solid fa-cloud-arrow-up"></i></div>
+                            <h3 class="text-xl font-medium mb-2" id="file-name-show">拖拽参考音频至此</h3>
+                            <p class="text-sm text-slate-400">支持 WAV / MP3 / M4A (系统将自动调用 ffmpeg 转换为 16k 单声道 PCM)</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-2">期望赋予的声纹 ID</label>
+                                <input type="text" id="reg_spk" class="dream-input" placeholder="留空则后端自动生成 UUID"/>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-2">参考文本 (提示词)</label>
+                                <input type="text" id="reg_text" class="dream-input" placeholder="留空则调用 FunASR 自动识别"/>
+                            </div>
+                        </div>
+                        <button id="btn_upload" class="btn-dream w-full justify-center mt-4 h-[50px] text-lg"><i class="fa-solid fa-fingerprint"></i> 提取声纹特征并存入缓存</button>
+                    </div>
+
+                    <div id="ws-asr" class="tab-content text-center py-12">
+                        <button id="chat_btn_mic" class="w-28 h-28 mx-auto rounded-full bg-indigo-500/20 border border-indigo-500/50 flex items-center justify-center text-4xl text-indigo-300 mb-8 cursor-pointer hover:scale-105 hover:bg-indigo-500/40 transition-all shadow-[0_0_30px_rgba(99,102,241,0.3)]">
+                            <i class="fa-solid fa-microphone"></i>
+                        </button>
+                        <h3 class="text-2xl font-medium mb-4" id="chat_asr_hint">点击建立 WebSocket 实时流</h3>
+                        <p class="text-slate-400 mb-8 text-lg">支持毫秒级 VAD 断句与强弱标点自适应输出。</p>
+                        
+                        <div class="max-w-3xl mx-auto bg-black/20 border border-white/5 rounded-2xl p-6 min-h-[200px] text-left">
+                            <span id="chat_asr_partial" class="text-slate-500 italic text-base">前端识别结果将实时推送到此面板...</span>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <div id="toast"><i class="fa-solid fa-circle-info text-fuchsia-400 mr-2"></i> <span id="toast-msg">提示信息</span></div>
+
+    <script>
+        // === 1. 完整保留的 Data 模块映射（不要删减） ===
+        const platformData = {
+            voice: {
+                title: "语音处理引擎", desc: "提供零样本克隆与毫秒级流式交互。", icon: "fa-microphone-lines",
+                cards: [
+                    { id: 'tts', icon: 'fa-file-audio', title: '语音合成 (TTS)', desc: '支持长文本帧化流式输出，平滑无电流声。', action: '打开面板', color: 'indigo' },
+                    { id: 'clone', icon: 'fa-dna', title: '声音克隆 (Clone)', desc: '拖拽音频即可提取特征，支持识别生成参考文本。', action: '打开面板', color: 'fuchsia' },
+                    { id: 'asr', icon: 'fa-wave-square', title: '实时识别 (ASR)', desc: '基于 WebSocket 的连续语音转文本，支持 VAD 断句。', action: '打开面板', color: 'cyan' }
+                ]
+            },
+            virtual: {
+                title: "虚拟人与空间", desc: "构建具有丰富表现力的 3D/2D 虚拟数字人形象及物理环境渲染。", icon: "fa-user-astronaut",
+                cards: [
+                    { id: 'avatar', icon: 'fa-vr-cardboard', title: '虚拟人生成', desc: '基于文本提示词或单张图片生成 3D 虚拟人数字资产。', action: '模块规划中', color: 'slate' },
+                    { id: 'pose_gen', icon: 'fa-person-walking', title: '姿态生成', desc: '根据语义与节奏生成自然的躯干肢体动作。', action: '模块规划中', color: 'slate' },
+                    { id: 'lips', icon: 'fa-comment-dots', title: '口型生成', desc: '基于音频特征提取，驱动高精度、时序对齐的口型变化。', action: '模块规划中', color: 'slate' },
+                    { id: 'expression', icon: 'fa-face-smile-wink', title: '表情生成', desc: '生成符合当前对话语境的面部微表情与肌肉运动。', action: '模块规划中', color: 'slate' },
+                    { id: 'space', icon: 'fa-cubes', title: '空间生成', desc: '构建虚拟人所在的 3D 物理与声学环境空间。', action: '模块规划中', color: 'slate' },
+                    { id: 'audio_gen', icon: 'fa-music', title: '音频生成', desc: '生成符合场景需求的环境音效或背景音乐序列。', action: '模块规划中', color: 'slate' },
+                    { id: 'video_gen', icon: 'fa-film', title: '视频生成', desc: '多通道视音频流的同步生成、渲染与视频流下发。', action: '模块规划中', color: 'slate' }
+                ]
+            },
+            interact: {
+                title: "多模态交互", desc: "融合视觉特征、听觉信号与行为模式的多维计算反馈体系。", icon: "fa-hand-sparkles",
+                cards: [
+                    { id: 'emotion', icon: 'fa-heart-pulse', title: '情绪交互', desc: '实时多模态特征融合的情感识别，并触发对应的情感反馈。', action: '算法接入中', color: 'slate' },
+                    { id: 'gesture', icon: 'fa-hand-sparkles', title: '手势交互', desc: '通过摄像头捕捉用户实时手势，并映射到虚拟空间。', action: '算法接入中', color: 'slate' },
+                    { id: 'pose_rec', icon: 'fa-person-rays', title: '姿态交互', desc: '全身人体骨骼关键点追踪，实现全身级的物理行为交互。', action: '算法接入中', color: 'slate' }
+                ]
+            },
+            emotion_map: {
+                title: "情感地图", desc: "可视化长期交互过程中沉淀的情感网络数据与情绪波动轨迹。", icon: "fa-map-location-dot",
+                cards: [
+                    { id: 'map_view', icon: 'fa-chart-network', title: '全局情感图谱', desc: '多维度立体展示情感交互的拓扑结构、触发条件与衰减趋势。', action: '查阅图谱', color: 'slate' },
+                    { id: 'map_node', icon: 'fa-circle-nodes', title: '高频情感锚点', desc: '分析并提取对话中最易触发共鸣的语义节点。', action: '分析数据', color: 'slate' }
+                ]
+            },
+            memory: {
+                title: "记忆载体", desc: "管理与查阅各个虚拟实体的专属长期记忆库与上下文节点。", icon: "fa-brain",
+                cards: [
+                    { id: 'memory_core', icon: 'fa-database', title: '核心记忆库 (LTM)', desc: '结构化与非结构化的长期记忆片段与用户偏好档案。', action: '管理数据库', color: 'slate' },
+                    { id: 'memory_ctx', icon: 'fa-bolt', title: '上下文缓存 (STM)', desc: '当前对话进程中的高并发短期上下文矩阵。', action: '查看缓存', color: 'slate' }
+                ]
+            },
+            settings: {
+                title: "系统设置 & API", desc: "平台全局参数调优、服务配额控制与开发者密钥管理。", icon: "fa-sliders",
+                cards: [
+                    { id: 'api_keys', icon: 'fa-key', title: 'API 密钥授权', desc: '生成并管理外部调用平台多模态能力的鉴权 Token。', action: '前往配置', color: 'slate' },
+                    { id: 'server_logs', icon: 'fa-server', title: 'GPU 算力监控', desc: '查看显存占用、推理队列积压情况与服务健康状态。', action: '监控面板', color: 'slate' }
+                ]
+            }
+        };
+
+        // === 2. UI 切换逻辑 ===
+        let authToken = localStorage.getItem("auth_token") || "";
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = msg;
+            toast.style.display = 'flex';
+            toast.style.animation = 'slideUp 0.3s ease-out forwards';
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translate(-50%, 20px)';
+                toast.style.transition = 'all 0.3s';
+                setTimeout(() => { toast.style.display = 'none'; toast.style.opacity = '1'; }, 300);
+            }, 2500);
+        }
+
+        function togglePwd() {
+            const pwd = document.getElementById('login-pwd');
+            const icon = document.getElementById('eye-icon');
+            if (pwd.type === 'password') {
+                pwd.type = 'text';
+                icon.className = 'fa-solid fa-eye text-fuchsia-400';
+            } else {
+                pwd.type = 'password';
+                icon.className = 'fa-solid fa-eye-slash text-slate-400';
+            }
+        }
+
+        async function handleLogin() {
+            const user = document.getElementById('login-user').value;
+            const pwd = document.getElementById('login-pwd').value;
+            const btn = document.getElementById('btn-login-submit');
+
+            if (!user || !pwd) { showToast('账号或密码不能为空！'); return; }
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 验证中...';
+
+            try {
+                // 调用 serve0818.py 中的 /login
+                const res = await fetch('/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: user, password: pwd })
+                });
+                const data = await res.json();
+
+                if (res.ok && data.code === 200) {
+                    authToken = data.token;
+                    localStorage.setItem("auth_token", authToken);
+                    showToast('登录成功');
+                    
+                    document.getElementById('login-view').style.opacity = '0';
+                    setTimeout(() => {
+                        document.getElementById('login-view').style.display = 'none';
+                        const app = document.getElementById('app-view');
+                        app.classList.remove('hidden');
+                        setTimeout(() => app.style.opacity = '1', 50);
+                        renderCards('voice'); 
+                    }, 500);
+                } else {
+                    showToast(data.detail || '验证失败');
+                }
+            } catch (err) {
+                showToast('无法连接到后端服务');
+                console.error(err);
+            }
+            btn.innerHTML = '<i class="fa-solid fa-bolt"></i> 激活并进入平台';
+        }
+
+        function logout() {
+            authToken = "";
+            localStorage.removeItem("auth_token");
+            document.getElementById('app-view').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('app-view').classList.add('hidden');
+                const login = document.getElementById('login-view');
+                login.style.display = 'flex';
+                document.getElementById('login-pwd').value = "";
+                setTimeout(() => login.style.opacity = '1', 50);
+            }, 500);
+        }
+
+        function switchModule(moduleKey, element) {
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            element.classList.add('active');
+            closeWorkspace();
+            renderCards(moduleKey);
+        }
+
+        function renderCards(key) {
+            const data = platformData[key];
+            document.getElementById('module-title').innerHTML = `<i class="fa-solid ${data.icon} text-indigo-400"></i> ${data.title}`;
+            document.getElementById('module-desc').textContent = data.desc;
+            
+            const container = document.getElementById('cards-container');
+            container.innerHTML = ''; 
+
+            data.cards.forEach(card => {
+                const colorMap = {
+                    'indigo': 'text-indigo-400 hover:border-indigo-400/50',
+                    'fuchsia': 'text-fuchsia-400 hover:border-fuchsia-400/50',
+                    'cyan': 'text-cyan-400 hover:border-cyan-400/50',
+                    'slate': 'text-slate-400 cursor-not-allowed opacity-60 hover:shadow-none bg-black/20'
+                };
+                
+                const cssClass = colorMap[card.color] || colorMap['slate'];
+                const clickAction = (key === 'voice') 
+                    ? `openWorkspace('${card.id}')` 
+                    : `showToast('『${card.title}』模块算法底座尚在研发中，敬请期待。')`;
+                
+                const html = `
+                    <div class="glass-card p-6 flex flex-col transition-all cursor-pointer min-h-[220px] ${cssClass}" onclick="${clickAction}">
+                        <div class="w-14 h-14 rounded-xl bg-white/5 flex items-center justify-center text-2xl mb-4 border border-white/5"><i class="fa-solid ${card.icon}"></i></div>
+                        <h3 class="text-xl font-semibold text-white mb-3 tracking-wide">${card.title}</h3>
+                        <p class="text-[15px] text-slate-400 mb-6 flex-1 leading-relaxed">${card.desc}</p>
+                        <div class="text-sm font-medium border-t border-white/5 pt-4 flex items-center justify-between">
+                            <span>${card.action}</span>
+                            ${key === 'voice' ? '<i class="fa-solid fa-arrow-right"></i>' : '<i class="fa-solid fa-lock text-slate-500"></i>'}
+                        </div>
+                    </div>
+                `;
+                container.innerHTML += html;
+            });
+        }
+
+        function openWorkspace(tabId) {
+            document.getElementById('module-overview').style.display = 'none';
+            document.getElementById('workspace-studio').style.display = 'flex';
+            switchWorkspaceTab(tabId);
+        }
+
+        function closeWorkspace() {
+            document.getElementById('workspace-studio').style.display = 'none';
+            document.getElementById('module-overview').style.display = 'flex';
+        }
+
+        function switchWorkspaceTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            document.getElementById(`ws-${tabId}`).classList.add('active');
+
+            if (tabId === 'tts') fetchSpeakers();
+        }
+
+        // 文件名回显
+        document.getElementById('reg_file').addEventListener('change', e => {
+            if(e.target.files[0]) document.getElementById('file-name-show').textContent = "已选择：" + e.target.files[0].name;
+        });
+
+        // === 3. 对接 serve0818.py 真实 API 核心业务逻辑 ===
+        
+        const getAuthHeaders = () => {
+            return authToken ? { 'Authorization': 'Bearer ' + authToken } : {};
+        };
+
+        // 【拉取声纹库】
+        async function fetchSpeakers() {
+            try {
+                const r = await fetch('/speakers', { headers: getAuthHeaders() });
+                const j = await r.json();
+                const sel = document.getElementById('tts_spk');
+                sel.innerHTML = '';
+                if(j.items && j.items.length > 0) {
+                    j.items.forEach(it => {
+                        sel.innerHTML += `<option value="${it.spk_id}">${it.spk_id} ${it.prompt_text ? ' - ' + it.prompt_text.substring(0,10) : ''}</option>`;
+                    });
+                } else {
+                    sel.innerHTML = '<option value="">暂无声纹，请先克隆</option>';
+                }
+            } catch (e) {
+                console.error("fetchSpeakers Error:", e);
+                showToast("拉取声纹库失败");
+            }
+        }
+
+        // 【提取特征并注册 / Clone】
+        document.getElementById('btn_upload').onclick = async () => {
+            const f = document.getElementById('reg_file').files[0];
+            const spk = document.getElementById('reg_spk').value.trim();
+            const ptxt = document.getElementById('reg_text').value.trim();
+            if (!f) return showToast('请选择本地音频文件');
+            
+            const btn = document.getElementById('btn_upload');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 正在上传提取特征...';
+
+            const fd = new FormData();
+            fd.append('audio', f);
+            if (spk) fd.append('spk_id', spk);
+            if (ptxt) fd.append('prompt_text', ptxt);
+            
+            try {
+                const r = await fetch('/speakers/register', { 
+                    method: 'POST', 
+                    headers: getAuthHeaders(),
+                    body: fd 
+                });
+                const j = await r.json();
+                if(r.ok) {
+                    showToast(`注册成功 ID: ${j.spk_id}`);
+                    document.getElementById('reg_spk').value = '';
+                    document.getElementById('reg_text').value = '';
+                } else {
+                    showToast(j.detail || j.error || '注册失败');
+                }
+            } catch(e) {
+                showToast('网络请求异常');
+            }
+            btn.innerHTML = '<i class="fa-solid fa-fingerprint"></i> 提取声纹特征并存入缓存';
+        };
+
+        // 【帧化流式合成 TTS 播放器工具类 (来自 serve0818)】
+        class PCMStreamer {
+            constructor(sampleRate) {
+                this.sr = sampleRate || 24000;
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: this.sr, latencyHint: 'interactive'});
+                this.playhead = this.ctx.currentTime + 0.05;
+                this.closed = false;
+            }
+            pushSentence(u8) {
+                if (this.closed) return;
+                const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+                const samples = Math.floor(u8.length / 2);
+                const f32 = new Float32Array(samples);
+                for (let i = 0; i < samples; i++) f32[i] = dv.getInt16(i * 2, true) / 32768;
+                const buf = this.ctx.createBuffer(1, f32.length, this.sr);
+                buf.copyToChannel(f32, 0);
+                const src = this.ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(this.ctx.destination);
+                const when = Math.max(this.playhead, this.ctx.currentTime + 0.005);
+                src.start(when);
+                this.playhead = when + buf.duration;
+            }
+            async stop() { try { await this.ctx.close(); } catch {} this.closed = true; }
+            async finish() {
+                const remain = Math.max(0, this.playhead - this.ctx.currentTime);
+                await new Promise(r => setTimeout(r, (remain + 0.03) * 1000));
+                try { await this.ctx.close(); } catch {}
+                this.closed = true;
+            }
+        }
+
+        class FrameReader {
+            constructor(onSentence) { this.buf = new Uint8Array(0); this.onSentence = onSentence; this.MAGIC = [0x56, 0x53, 0x45, 0x47]; }
+            _concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; }
+            _looksLikeHeader(b, off = 0) { return b[off] === this.MAGIC[0] && b[off + 1] === this.MAGIC[1] && b[off + 2] === this.MAGIC[2] && b[off + 3] === this.MAGIC[3]; }
+            feed(chunk) {
+                if (!(chunk && chunk.length)) return;
+                this.buf = this._concat(this.buf, chunk);
+                while (this.buf.length >= 8) {
+                    if (!this._looksLikeHeader(this.buf, 0)) { this.buf = this.buf.slice(1); continue; }
+                    const len = (this.buf[4]) | (this.buf[5] << 8) | (this.buf[6] << 16) | (this.buf[7] << 24) >>> 0;
+                    if (this.buf.length < 8 + len) break;
+                    const sent = this.buf.slice(8, 8 + len);
+                    this.buf = this.buf.slice(8 + len);
+                    try { this.onSentence(sent); } catch (e) { console.error(e); }
+                }
+            }
+        }
+
+        let controller = null, reader = null, streaming = false, player = null;
+        
+        document.getElementById('btn_stop_stream').onclick = async () => {
+            if (controller) try { controller.abort(); } catch {}
+            if (reader) try { await reader.cancel(); } catch {}
+            if (player) await player.stop();
+            streaming = false;
+            showToast('已强制中断流式播放');
+        };
+
+        // 【执行合成 TTS】
+        document.getElementById('btn_synth_stream').onclick = async () => {
+            const spk_id = document.getElementById('tts_spk').value;
+            const text = document.getElementById('tts_text').value.trim();
+            const framed = document.getElementById('tts_mode').value; // '1' 或 '0'
+
+            if (!spk_id || !text) return showToast('请输入合成文本并选择对应声纹');
+            
+            if (streaming) await document.getElementById('btn_stop_stream').onclick();
+            
+            const fd = new FormData();
+            fd.append('spk_id', spk_id);
+            fd.append('text', text);
+            
+            showToast('开始发送请求...');
+            controller = new AbortController();
+            
+            try {
+                // 请求你后端的 /synthesize_stream
+                const headers = getAuthHeaders();
+                const resp = await fetch(`/synthesize_stream?framed=${framed}`, { 
+                    method: 'POST', 
+                    headers: headers,
+                    body: fd, 
+                    signal: controller.signal 
+                });
+                
+                if (!resp.ok) {
+                    const errText = await resp.text();
+                    return showToast('合成失败: ' + errText.substring(0, 50));
+                }
+                
+                if (framed === '1') {
+                    // 处理 VSEG 帧化流
+                    const sr = parseInt(resp.headers.get('X-Sample-Rate') || '24000', 10);
+                    player = new PCMStreamer(sr);
+                    reader = resp.body.getReader();
+                    streaming = true;
+                    
+                    let firstLogged = false;
+                    const frameReader = new FrameReader((u8Sentence) => {
+                        player.pushSentence(u8Sentence);
+                        if (!firstLogged) { showToast('首帧已到达，开始播放！'); firstLogged = true; }
+                    });
+                    
+                    while (streaming) {
+                        const {done, value} = await reader.read();
+                        if (done) break;
+                        if (value && value.byteLength) frameReader.feed(new Uint8Array(value));
+                    }
+                    await player.finish();
+                    streaming = false;
+                    showToast('流式播放完毕');
+                } else {
+                    // 兼容模式: 连续 PCM 流直接塞进 AudioContext 或者让浏览器处理 (此处简化处理为 Blob)
+                    showToast('兼容模式数据已返回，请使用 framed=1 体验最佳效果');
+                }
+                
+            } catch(e) { 
+                if (e.name !== 'AbortError') {
+                    console.error("TTS 流中断", e); 
+                    showToast("请求发生异常");
+                }
+            }
+        };
+
+        // 【WebSocket 实时录音与识别 ASR】
+        const WORKLET_CODE = `
+          class Down16k extends AudioWorkletProcessor{
+            constructor(){ super(); this.step = sampleRate/16000; this.frac=0; this.buf=[]; }
+            process(inputs){
+              const ch = inputs[0][0]; if(!ch) return true;
+              while(this.frac < ch.length){
+                const i0=Math.floor(this.frac), i1=Math.min(i0+1,ch.length-1);
+                const w=this.frac-i0; const s=ch[i0]*(1-w)+ch[i1]*w; const v=Math.max(-1,Math.min(1,s));
+                this.buf.push(v);
+                if(this.buf.length>=320){ const i16=new Int16Array(320); for(let k=0;k<320;k++){let x=this.buf[k]; i16[k]=(x<0?x*0x8000:x*0x7fff)|0;}
+                  this.port.postMessage(i16); this.buf=this.buf.slice(320); }
+                this.frac += this.step;
+              }
+              this.frac -= ch.length; return true;
+            }
+          }
+          registerProcessor('Down16k', Down16k);
+        `;
+
+        let chatWsOpen = false, chatAudioCtx = null, chatWs = null, chatWorkletNode = null;
+        
+        async function chatEnsureWorklet() {
+            if (chatAudioCtx && chatAudioCtx.state !== 'closed') return;
+            chatAudioCtx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 48000});
+            const blob = new Blob([WORKLET_CODE], {type: 'application/javascript'});
+            await chatAudioCtx.audioWorklet.addModule(URL.createObjectURL(blob));
+        }
+
+        const btnMic = document.getElementById('chat_btn_mic');
+        const asrHint = document.getElementById('chat_asr_hint');
+        const asrView = document.getElementById('chat_asr_partial');
+
+        btnMic.onclick = async () => {
+            // 如果已开启则停止
+            if (chatWsOpen) {
+                try { chatWs && chatWs.send(JSON.stringify({type: 'stop'})); } catch {}
+                try { chatWorkletNode && chatWorkletNode.disconnect(); } catch {}
+                try { chatAudioCtx && await chatAudioCtx.close(); } catch {}
+                try { chatWs && chatWs.close(); } catch {}
+                chatWsOpen = false;
+                
+                // 恢复 UI 状态
+                btnMic.innerHTML = '<i class="fa-solid fa-microphone"></i>';
+                asrHint.textContent = '点击建立 WebSocket 实时流';
+                btnMic.className = "w-28 h-28 mx-auto rounded-full bg-indigo-500/20 border border-indigo-500/50 flex items-center justify-center text-4xl text-indigo-300 mb-8 cursor-pointer hover:scale-105 transition-all shadow-[0_0_30px_rgba(99,102,241,0.3)]";
+                return;
+            }
+
+            try {
+                await chatEnsureWorklet();
+                // 申请麦克风权限
+                const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1}});
+                const src = chatAudioCtx.createMediaStreamSource(stream);
+                const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+                
+                // 连接后端的 /talk/ws
+                chatWs = new WebSocket(`${proto}://${location.host}/talk/ws`);
+                chatWs.binaryType = 'arraybuffer';
+                
+                chatWs.onopen = () => {
+                    chatWsOpen = true;
+                    // 给后端发注册消息 (serve0818 需要 start 指令)
+                    chatWs.send(JSON.stringify({type: 'start'}));
+                    
+                    // 改变 UI 状态为正在录音
+                    asrHint.textContent = '实时拾音识别中 (正在监听)...';
+                    btnMic.innerHTML = '<i class="fa-solid fa-stop"></i>';
+                    btnMic.className = "w-28 h-28 mx-auto rounded-full bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-4xl text-rose-300 mb-8 cursor-pointer hover:scale-105 transition-all shadow-[0_0_30px_rgba(244,63,94,0.3)]";
+                    asrView.innerHTML = '<span class="text-indigo-300 italic">麦克风已开启...</span>';
+                };
+                
+                chatWs.onmessage = (ev) => {
+                    try {
+                        const o = JSON.parse(ev.data);
+                        // 处理后端的 asr_partial 或 asr_final 事件
+                        if (o.type === 'asr_partial') {
+                            asrView.innerHTML = '<span class="text-slate-300 italic">💬 ' + o.text + '</span>';
+                        } else if (o.type === 'asr_final') {
+                            asrView.innerHTML = '<span class="text-white font-bold text-xl">✅ ' + o.text + '</span>';
+                        }
+                    } catch(e) {}
+                };
+                
+                chatWs.onclose = () => {
+                    if(chatWsOpen) btnMic.click(); // 触发停止逻辑恢复 UI
+                };
+
+                let bucket = [];
+                chatWorkletNode = new AudioWorkletNode(chatAudioCtx, 'Down16k');
+                chatWorkletNode.port.onmessage = (ev) => {
+                    if (!chatWsOpen) return;
+                    bucket.push(new Int16Array(ev.data));
+                    if (bucket.length >= 3) {
+                        const cat = new Int16Array(960);
+                        cat.set(bucket[0], 0); cat.set(bucket[1], 320); cat.set(bucket[2], 640);
+                        chatWs.send(cat.buffer);
+                        bucket.length = 0;
+                    }
+                };
+                src.connect(chatWorkletNode);
+                chatWorkletNode.connect(chatAudioCtx.destination);
+                
+            } catch (e) { 
+                console.error(e);
+                showToast('麦克风初始化失败，请检查浏览器权限。'); 
+            }
+        };
+    </script>
+</body>
+</html>
