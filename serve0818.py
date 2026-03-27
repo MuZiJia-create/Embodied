@@ -348,13 +348,20 @@ COSY_SESSION = _build_session()
 _last_cosy_ts = 0.0
 
 # ================== FastAPI 应用 ==================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+DATA_DIR = os.path.join(BASE_DIR, "data")
+DEFAULT_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
+
 app = FastAPI(title="Voice Clone Server (FunASR + CosyVoice)")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"], allow_credentials=True,
     allow_methods=["*"], allow_headers=["*"]
 )
-app.mount("/static", StaticFiles(directory="static"), name="static")
+os.makedirs(STATIC_DIR, exist_ok=True)
+os.makedirs(DATA_DIR, exist_ok=True)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 # --- 生产级基础鉴权配置 ---
@@ -388,15 +395,16 @@ async def verify_token(token: str = Depends(oauth2_scheme)):
 
 
 
-# 提供根路由，直接返回 static/index.html
+# 提供根路由，优先返回 static/index.html，其次回退到仓库根目录 web.html
 @app.get("/")
 def root_index():
     """返回前端页面。"""
-    index_path = os.path.join("static", "index.html")
-    if not os.path.exists(index_path):
-        # fallback: 返回一个简单的占位页面
-        return Response(content="<h1>Welcome</h1><p>静态页面不存在，请检查部署。</p>", media_type="text/html")
-    return FileResponse(index_path)
+    index_path = os.path.join(STATIC_DIR, "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path)
+    if os.path.exists(DEFAULT_INDEX_HTML):
+        return FileResponse(DEFAULT_INDEX_HTML)
+    return Response(content="<h1>Welcome</h1><p>前端页面不存在，请检查部署。</p>", media_type="text/html")
 
 # ---------------------------------------------------------------------------
 # 额外的聊天接口：阻塞式文本返回
