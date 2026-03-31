@@ -1107,7 +1107,7 @@ Content-Type: application/json
             };
 
             const addDownload = (key, label, icon = 'download') => {
-                const url = files[key]?.download_url || '';
+                const url = withAuthToken(files[key]?.download_url || '');
                 if (!url) return;
                 const btn = createActionButton(`下载 ${label}`, icon);
                 btn.onclick = async () => {
@@ -1194,7 +1194,7 @@ Content-Type: application/json
 
             if (resultId === 'space_result' && task.status === 'completed') {
                 renderSpaceActions(task);
-                const meshUrl = filesForUi.mesh0?.download_url || filesForUi.mesh1?.download_url || '';
+                const meshUrl = withAuthToken(filesForUi.mesh0?.download_url || filesForUi.mesh1?.download_url || '');
                 if (meshUrl) loadPlyFromUrl(meshUrl);
                 loadSceneHistory();
             }
