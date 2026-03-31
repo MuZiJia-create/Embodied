@@ -688,7 +688,9 @@ Content-Type: application/json
                         const app = document.getElementById('app-view');
                         app.classList.remove('hidden');
                         setTimeout(() => app.style.opacity = '1', 50);
-                        renderCards('voice'); 
+                        renderCards('voice');
+                        loadSceneHistory().catch(() => {});
+                        loadAudioHistory().catch(() => {});
                     }, 500);
                 } else {
                     showToast(data.detail || '验证失败');
@@ -1475,10 +1477,10 @@ Content-Type: application/json
             }
 
             initSpaceViewer();
-            const hasToken = !!localStorage.getItem('nexus_token');
+            const hasToken = !!localStorage.getItem('auth_token');
             if (hasToken) {
-                loadSceneHistory();
-                loadAudioHistory();
+                loadSceneHistory().catch(() => {});
+                loadAudioHistory().catch(() => {});
             }
         }
 
