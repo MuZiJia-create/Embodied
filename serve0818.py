@@ -491,7 +491,13 @@ def _candidate_remote_urls(meta: Any, task_id: str, key: str) -> List[str]:
     return normalized
 
 
-def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str) -> Optional[Dict[str, Any]]:
+def _safe_slug(value: str, fallback: str = "file") -> str:
+    value = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff._-]+", "_", (value or "").strip())
+    value = value.strip("._-")
+    return value or fallback
+
+
+def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str, preferred_name: str = "") -> Optional[Dict[str, Any]]:
     remote_url = _normalize_remote_url(remote_url)
     if not remote_url:
         return None
@@ -501,7 +507,13 @@ def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str) 
     os.makedirs(task_dir, exist_ok=True)
 
     fallback_name = f"{key}"
-    filename = _guess_filename_from_url(remote_url, fallback_name)
+    source_name = _guess_filename_from_url(remote_url, fallback_name)
+    ext = os.path.splitext(source_name)[1]
+    if preferred_name:
+        preferred_base = _safe_slug(preferred_name, key)
+        filename = preferred_base + ext if ext else preferred_base
+    else:
+        filename = source_name
     local_path = os.path.join(task_dir, filename)
 
     if not os.path.exists(local_path) or os.path.getsize(local_path) <= 0:
@@ -526,13 +538,17 @@ def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str) 
 def _download_task_outputs(task: Dict[str, Any], task_kind: str) -> Dict[str, Any]:
     output_files = task.get("output_files") or {}
     local_files: Dict[str, Any] = {}
+    scene_name = str(task.get("scene_name") or "").strip()
+    preferred_audio_name = scene_name if scene_name else "music"
+
     for key, meta in output_files.items():
         candidates = _candidate_remote_urls(meta, task.get("task_id", "unknown"), key)
         info = None
         last_error = None
+        preferred_name = preferred_audio_name if task_kind == "audio" and key in ["music", "background_music"] else ""
         for candidate in candidates:
             try:
-                info = _ensure_local_copy(candidate, task_kind, task.get("task_id", "unknown"), key)
+                info = _ensure_local_copy(candidate, task_kind, task.get("task_id", "unknown"), key, preferred_name=preferred_name)
                 if info:
                     break
             except Exception as e:
@@ -681,8 +697,17 @@ def proxy_list_tasks(limit: int = Query(20, ge=1, le=100), offset: int = Query(0
     iterable = tasks if isinstance(tasks, list) else (data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else [])
     for item in iterable:
         task_id = item.get("task_id")
-        if task_id and task_id in _PROXY_TASK_KIND:
+        task_kind = _PROXY_TASK_KIND.get(task_id)
+        if not task_kind:
+            output_files = item.get("output_files") or {}
+            if any(k in output_files for k in ["music", "background_music"]):
+                task_kind = "audio"
+            elif output_files:
+                task_kind = "space"
+        if task_id:
             item["proxy_poll_url"] = f"/proxy/tasks/{task_id}"
+        if task_kind and str(item.get("status") or "").lower() == "completed":
+            _download_task_outputs(item, task_kind)
     return data
 
 
