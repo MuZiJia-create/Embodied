@@ -556,8 +556,11 @@ Content-Type: application/json
                         </div>
                         <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
                             <div class="glass-card p-6 bg-black/10">
-                                <div class="flex items-center justify-between mb-4">
-                                    <h4 class="text-lg font-semibold text-white">最新音频预览</h4>
+                                <div class="flex items-center justify-between gap-4 mb-4">
+                                    <div>
+                                        <h4 class="text-lg font-semibold text-white">最新音频预览</h4>
+                                        <div id="audio_current_meta" class="text-sm text-slate-400 mt-1">当前未选择历史音乐</div>
+                                    </div>
                                     <audio id="audio_player" controls class="w-full max-w-md"></audio>
                                 </div>
                             </div>
@@ -637,6 +640,7 @@ Content-Type: application/json
 
         // === 2. UI 切换逻辑 ===
         let authToken = localStorage.getItem("auth_token") || "";
+        let currentAudioTaskId = "";
 
         function showToast(msg) {
             const toast = document.getElementById('toast');
@@ -1137,6 +1141,44 @@ Content-Type: application/json
             addDownload('metadata', 'metadata', 'file-code');
         }
 
+        function updateAudioCurrentMeta(task) {
+            const metaEl = document.getElementById('audio_current_meta');
+            if (!metaEl) return;
+            if (!task) {
+                metaEl.textContent = '当前未选择历史音乐';
+                return;
+            }
+            metaEl.textContent = `${task.scene_name || 'unnamed_music'} · task_id: ${task.task_id || '-'}`;
+        }
+
+        function highlightAudioHistoryItem(taskId) {
+            currentAudioTaskId = taskId || '';
+            document.querySelectorAll('#audio_history_list [data-audio-task-id]').forEach(el => {
+                const active = el.getAttribute('data-audio-task-id') === currentAudioTaskId;
+                el.classList.toggle('ring-2', active);
+                el.classList.toggle('ring-fuchsia-400', active);
+                el.classList.toggle('bg-fuchsia-500/10', active);
+                el.classList.toggle('border-fuchsia-400/40', active);
+            });
+        }
+
+        async function selectAudioTask(task, autoPlay = false) {
+            if (!task) return;
+            const player = document.getElementById('audio_player');
+            const files = task.local_files || task.output_files || {};
+            const mainAudio = files.music || files.background_music || null;
+            const musicUrl = withAuthToken(mainAudio?.download_url || '');
+            highlightAudioHistoryItem(task.task_id || '');
+            updateAudioCurrentMeta(task);
+            renderTaskStatus('audio_result', { source: 'history' }, task);
+            if (player && musicUrl) {
+                player.src = musicUrl;
+                if (autoPlay) {
+                    await player.play().catch(() => {});
+                }
+            }
+        }
+
         function renderAudioActions(task) {
             const wrap = document.getElementById('audio_action_links');
             const player = document.getElementById('audio_player');
@@ -1146,6 +1188,8 @@ Content-Type: application/json
             const mainAudio = files.music || files.background_music || null;
             const musicUrl = withAuthToken(mainAudio?.download_url || '');
             const metadataUrl = withAuthToken(files.metadata?.download_url || '');
+            highlightAudioHistoryItem(task.task_id || '');
+            updateAudioCurrentMeta(task);
 
             if (musicUrl) {
                 const playBtn = createActionButton('播放 music', 'play', 'dream');
@@ -1378,12 +1422,16 @@ Content-Type: application/json
                 completed.forEach((task, index) => {
                     const item = document.createElement('button');
                     item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.setAttribute('data-audio-task-id', task.task_id || '');
                     item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.scene_name || 'unnamed_music'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id}</div><div class="text-[11px] text-emerald-300 mt-1">${task.local_files?.music || task.local_files?.background_music ? '可立即播放' : '等待本地下载完成'}</div>`;
                     item.onclick = async () => {
-                        renderTaskStatus('audio_result', { source: 'history' }, task);
+                        await selectAudioTask(task, false);
                     };
                     listEl.appendChild(item);
                 });
+                if (completed.length) {
+                    highlightAudioHistoryItem(currentAudioTaskId || completed[0].task_id || '');
+                }
             } catch (error) {
                 console.error('[audio-history] failed', error);
                 listEl.innerHTML = `<div class="text-rose-300">历史音频加载失败：${error.message}</div>`;
