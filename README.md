@@ -1,2 +1,55 @@
 # Embodied
-具身交互空间
+
+本地部署版说明。
+
+## 结构
+
+- `serve0818.py`：FastAPI 后端服务
+- `web.html`：默认前端单页（当 `static/index.html` 不存在时，根路由会回退到这个文件）
+- `static/`：静态资源目录
+- `data/speakers/`：说话人数据目录
+- `DEPLOYMENT_LOG.md`：部署日志
+- `requirements.txt`：基于当前本地环境整理出的依赖清单
+
+## 本地运行
+
+### 1. 激活环境
+
+```powershell
+conda activate embodied
+```
+
+### 2. 启动服务
+
+```powershell
+uvicorn serve0818:app --host 0.0.0.0 --port 7000 --reload
+```
+
+### 3. 访问页面
+
+默认访问：
+
+- <http://127.0.0.1:7000/>
+
+## 说明
+
+这个项目不是标准的前后端分离工程，更像是：
+
+- 一个 `FastAPI` 后端
+- 一个单独的 `web.html` 前端页面
+- 通过环境变量连接外部的 FunASR / CosyVoice / Dify 服务
+
+## 关键环境变量
+
+- `FUNASR_WS_URL`
+- `COSYVOICE_URL`
+- `COSYVOICE_OUT_SR`
+- `DIFY_BASE`
+- `DIFY_API_BASE`
+- `DIFY_API_KEY`
+- `DIFY_USER_ID`
+- `ADMIN_USER`
+- `ADMIN_PWD`
+- `SPEAKER_DIR`
+
+如果这些外部服务不可用，服务可能可以启动，但语音或对话功能不一定完整可用。
