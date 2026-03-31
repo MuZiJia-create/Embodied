@@ -854,6 +854,12 @@ Content-Type: application/json
             document.getElementById('workspace-studio').style.display = 'flex';
             syncWorkspaceShell(tabId);
             switchWorkspaceTab(tabId);
+            if (tabId === 'space') {
+                setTimeout(() => loadSceneHistory().catch(err => console.warn('loadSceneHistory@openWorkspace failed', err)), 0);
+            }
+            if (tabId === 'audio_gen') {
+                setTimeout(() => loadAudioHistory().catch(err => console.warn('loadAudioHistory@openWorkspace failed', err)), 0);
+            }
         }
 
         function closeWorkspace() {
@@ -1332,14 +1338,23 @@ Content-Type: application/json
 
         async function loadAudioHistory() {
             const listEl = document.getElementById('audio_history_list');
+            console.log('[audio-history] start', { hasListEl: !!listEl, hasToken: !!authToken });
             if (!listEl) return;
             listEl.innerHTML = '<div class="text-slate-500">正在加载历史音频任务...</div>';
             try {
-                const data = await fetchJsonWithTextFallback(`/proxy/tasks?limit=20&offset=0`, { headers: getAuthHeaders() });
+                const data = await fetchJsonWithTextFallback(`/proxy/tasks?limit=50&offset=0`, { headers: getAuthHeaders() });
                 const tasks = Array.isArray(data.tasks) ? data.tasks : (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []));
+                console.log('[audio-history] fetched', { total: tasks.length, sample: tasks.slice(0, 3) });
                 const completed = tasks
-                    .filter(t => t.status === 'completed' && (t.output_files?.music || t.output_files?.background_music || t.local_files?.music || t.local_files?.background_music))
+                    .filter(t => {
+                        const files = t.output_files || {};
+                        const local = t.local_files || {};
+                        return String(t.status || '').toLowerCase() === 'completed' && (
+                            files.music || files.background_music || local.music || local.background_music || files.metadata || local.metadata
+                        );
+                    })
                     .sort((a, b) => String(b.task_id || '').localeCompare(String(a.task_id || '')));
+                console.log('[audio-history] completed', { count: completed.length, ids: completed.map(t => t.task_id) });
                 if (!completed.length) {
                     listEl.innerHTML = '<div class="text-slate-500">暂无已完成历史音频</div>';
                     return;
@@ -1356,6 +1371,7 @@ Content-Type: application/json
                     listEl.appendChild(item);
                 });
             } catch (error) {
+                console.error('[audio-history] failed', error);
                 listEl.innerHTML = `<div class="text-rose-300">历史音频加载失败：${error.message}</div>`;
             }
         }
