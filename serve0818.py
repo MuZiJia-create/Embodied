@@ -444,6 +444,38 @@ def _normalize_remote_url(url: str) -> str:
     return _proxy_join_url(HUNYUAN_WORLD_BASE, url)
 
 
+def _candidate_remote_urls(meta: Any, task_id: str, key: str) -> List[str]:
+    urls: List[str] = []
+    if isinstance(meta, dict):
+        for field in ["download_url", "url", "file_url", "path"]:
+            value = (meta.get(field) or "").strip() if isinstance(meta.get(field), str) else meta.get(field)
+            if value:
+                urls.append(str(value))
+    elif isinstance(meta, str) and meta.strip():
+        urls.append(meta.strip())
+
+    normalized = [u for u in urls if u]
+    seen = set(normalized)
+
+    # 兼容一些远端任务只给了逻辑 key，但真实可下载文件名是不同的情况。
+    if task_kind := ("audio" if key in ["music", "background_music"] else None):
+        pass
+    alias_keys = []
+    if key == "background_music":
+        alias_keys = ["music", "audio", "music.wav", "background_music.wav", "background_music.mp3", "background_music.flac"]
+    elif key == "music":
+        alias_keys = ["background_music", "audio", "music.wav", "background_music.wav", "music.mp3", "background_music.mp3"]
+    elif key == "metadata":
+        alias_keys = ["metadata.json", "meta.json"]
+
+    for alias in alias_keys:
+        candidate = f"/download/{task_id}/{alias}"
+        if candidate not in seen:
+            normalized.append(candidate)
+            seen.add(candidate)
+    return normalized
+
+
 def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str) -> Optional[Dict[str, Any]]:
     remote_url = _normalize_remote_url(remote_url)
     if not remote_url:
@@ -480,19 +512,31 @@ def _download_task_outputs(task: Dict[str, Any], task_kind: str) -> Dict[str, An
     output_files = task.get("output_files") or {}
     local_files: Dict[str, Any] = {}
     for key, meta in output_files.items():
-        if isinstance(meta, dict):
-            candidate = meta.get("download_url") or meta.get("url") or meta.get("file_url") or meta.get("path")
-        elif isinstance(meta, str):
-            candidate = meta
-        else:
-            candidate = None
-        try:
-            info = _ensure_local_copy(candidate or "", task_kind, task.get("task_id", "unknown"), key)
-        except Exception as e:
-            logger.exception(f"[proxy-download] task={task.get('task_id')} key={key} failed")
-            info = {"error": str(e), "remote_url": candidate or ""}
+        candidates = _candidate_remote_urls(meta, task.get("task_id", "unknown"), key)
+        info = None
+        last_error = None
+        for candidate in candidates:
+            try:
+                info = _ensure_local_copy(candidate, task_kind, task.get("task_id", "unknown"), key)
+                if info:
+                    break
+            except Exception as e:
+                last_error = e
         if info:
             local_files[key] = info
+        else:
+            if last_error:
+                logger.warning(f"[proxy-download] task={task.get('task_id')} key={key} failed: {last_error}")
+            local_files[key] = {"error": str(last_error) if last_error else "no downloadable url", "remote_candidates": candidates}
+
+    # 音频任务兼容：background_music 视为主音频 music
+    if task_kind == "audio":
+        if "music" not in local_files and "background_music" in local_files and "error" not in (local_files.get("background_music") or {}):
+            local_files["music"] = dict(local_files["background_music"])
+        if "music" not in output_files and "background_music" in output_files:
+            output_files["music"] = output_files["background_music"]
+
+    task["output_files"] = output_files
     task["local_files"] = local_files
     task["auto_downloaded"] = bool(local_files) and all("error" not in (v or {}) for v in local_files.values())
     return task

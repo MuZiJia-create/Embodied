@@ -1123,7 +1123,8 @@ Content-Type: application/json
             if (!wrap) return;
             wrap.innerHTML = '';
             const files = task.local_files || task.output_files || {};
-            const musicUrl = files.music?.download_url || '';
+            const mainAudio = files.music || files.background_music || null;
+            const musicUrl = mainAudio?.download_url || '';
             const metadataUrl = files.metadata?.download_url || '';
 
             if (musicUrl) {
@@ -1141,7 +1142,7 @@ Content-Type: application/json
                 const dlBtn = createActionButton('下载 music', 'download');
                 dlBtn.onclick = async () => {
                     await withButtonBusy(dlBtn, '下载中...', '已下载', async () => {
-                        forceDownload(musicUrl, files.music?.filename || '');
+                        forceDownload(musicUrl, mainAudio?.filename || '');
                     });
                 };
                 wrap.appendChild(dlBtn);
@@ -1322,7 +1323,7 @@ Content-Type: application/json
             try {
                 const data = await fetchJsonWithTextFallback(`/proxy/tasks?limit=20&offset=0`, { headers: getAuthHeaders() });
                 const tasks = Array.isArray(data.tasks) ? data.tasks : (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []));
-                const completed = tasks.filter(t => t.status === 'completed' && t.output_files?.music);
+                const completed = tasks.filter(t => t.status === 'completed' && (t.output_files?.music || t.output_files?.background_music || t.local_files?.music || t.local_files?.background_music));
                 if (!completed.length) {
                     listEl.innerHTML = '<div class="text-slate-500">暂无已完成历史音频</div>';
                     return;
@@ -1331,7 +1332,7 @@ Content-Type: application/json
                 completed.forEach((task, index) => {
                     const item = document.createElement('button');
                     item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
-                    item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.scene_name || 'unnamed_music'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id}</div>`;
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.scene_name || 'unnamed_music'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id}</div><div class="text-[11px] text-emerald-300 mt-1">${task.local_files?.music || task.local_files?.background_music ? '可立即播放' : '等待本地下载完成'}</div>`;
                     item.onclick = async () => {
                         const detail = await fetchJsonWithTextFallback(`/proxy/tasks/${task.task_id}`, { headers: getAuthHeaders() });
                         renderTaskStatus('audio_result', { source: 'history' }, detail);
@@ -1467,8 +1468,11 @@ Content-Type: application/json
             }
 
             initSpaceViewer();
-            loadSceneHistory();
-            loadAudioHistory();
+            const hasToken = !!localStorage.getItem('nexus_token');
+            if (hasToken) {
+                loadSceneHistory();
+                loadAudioHistory();
+            }
         }
 
         bindVirtualRealActions();
