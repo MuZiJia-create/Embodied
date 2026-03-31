@@ -34,6 +34,8 @@ import tempfile
 import logging
 import subprocess
 import struct
+import mimetypes
+from urllib.parse import urlparse, unquote
 from typing import Optional, Dict, Any, Iterator, Tuple, List
 from fastapi import WebSocket, WebSocketDisconnect
 import threading
@@ -47,7 +49,7 @@ from urllib3.util.retry import Retry
 import secrets
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Request, Query, Depends
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Request, Query, Depends, BackgroundTasks
 
 try:
     import torchaudio
@@ -353,6 +355,17 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 DEFAULT_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
 
+# ================== 空间/音频生成代理配置 ==================
+HUNYUAN_WORLD_BASE = os.getenv("HUNYUAN_WORLD_BASE", "http://192.168.8.203:8001").rstrip("/")
+GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
+SPACE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "space")
+AUDIO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "audio")
+os.makedirs(SPACE_DOWNLOAD_DIR, exist_ok=True)
+os.makedirs(AUDIO_DOWNLOAD_DIR, exist_ok=True)
+DOWNLOAD_POLL_INTERVAL_S = float(os.getenv("DOWNLOAD_POLL_INTERVAL_S", "2.5"))
+DOWNLOAD_TIMEOUT_S = float(os.getenv("DOWNLOAD_TIMEOUT_S", "900"))
+_PROXY_TASK_KIND: Dict[str, str] = {}
+
 app = FastAPI(title="Voice Clone Server (FunASR + CosyVoice)")
 app.add_middleware(
     CORSMiddleware,
@@ -405,6 +418,247 @@ def root_index():
     if os.path.exists(DEFAULT_INDEX_HTML):
         return FileResponse(DEFAULT_INDEX_HTML)
     return Response(content="<h1>Welcome</h1><p>前端页面不存在，请检查部署。</p>", media_type="text/html")
+
+def _proxy_join_url(base: str, path: str) -> str:
+    return f"{base.rstrip('/')}" + "/" + path.lstrip("/")
+
+
+def _proxy_headers() -> Dict[str, str]:
+    return {"Accept": "application/json"}
+
+
+def _guess_filename_from_url(url: str, fallback: str) -> str:
+    try:
+        path = unquote(urlparse(url).path or "")
+        name = os.path.basename(path).strip()
+        return name or fallback
+    except Exception:
+        return fallback
+
+
+def _normalize_remote_url(url: str) -> str:
+    if not url:
+        return ""
+    if url.startswith("http://") or url.startswith("https://"):
+        return url
+    return _proxy_join_url(HUNYUAN_WORLD_BASE, url)
+
+
+def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str) -> Optional[Dict[str, Any]]:
+    remote_url = _normalize_remote_url(remote_url)
+    if not remote_url:
+        return None
+
+    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR
+    task_dir = os.path.join(base_dir, task_id)
+    os.makedirs(task_dir, exist_ok=True)
+
+    fallback_name = f"{key}"
+    filename = _guess_filename_from_url(remote_url, fallback_name)
+    local_path = os.path.join(task_dir, filename)
+
+    if not os.path.exists(local_path) or os.path.getsize(local_path) <= 0:
+        with requests.get(remote_url, stream=True, timeout=300) as resp:
+            resp.raise_for_status()
+            with open(local_path, "wb") as f:
+                for chunk in resp.iter_content(1024 * 256):
+                    if chunk:
+                        f.write(chunk)
+
+    media_type, _ = mimetypes.guess_type(local_path)
+    return {
+        "remote_url": remote_url,
+        "local_path": local_path,
+        "filename": os.path.basename(local_path),
+        "download_url": f"/downloads/{task_kind}/{task_id}/{os.path.basename(local_path)}",
+        "media_type": media_type or "application/octet-stream",
+        "size": os.path.getsize(local_path),
+    }
+
+
+def _download_task_outputs(task: Dict[str, Any], task_kind: str) -> Dict[str, Any]:
+    output_files = task.get("output_files") or {}
+    local_files: Dict[str, Any] = {}
+    for key, meta in output_files.items():
+        if isinstance(meta, dict):
+            candidate = meta.get("download_url") or meta.get("url") or meta.get("file_url") or meta.get("path")
+        elif isinstance(meta, str):
+            candidate = meta
+        else:
+            candidate = None
+        try:
+            info = _ensure_local_copy(candidate or "", task_kind, task.get("task_id", "unknown"), key)
+        except Exception as e:
+            logger.exception(f"[proxy-download] task={task.get('task_id')} key={key} failed")
+            info = {"error": str(e), "remote_url": candidate or ""}
+        if info:
+            local_files[key] = info
+    task["local_files"] = local_files
+    task["auto_downloaded"] = bool(local_files) and all("error" not in (v or {}) for v in local_files.values())
+    return task
+
+
+def _fetch_remote_task(task_id: str) -> Dict[str, Any]:
+    resp = requests.get(_proxy_join_url(HUNYUAN_WORLD_BASE, f"/tasks/{task_id}"), headers=_proxy_headers(), timeout=60)
+    txt = resp.text or ""
+    if not resp.ok:
+        raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"查询远端任务失败: {resp.status_code}")
+    try:
+        return resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail=f"远端任务状态不是合法 JSON: {txt[:300]}")
+
+
+def _watch_and_download_task(task_id: str, task_kind: str):
+    deadline = time.time() + DOWNLOAD_TIMEOUT_S
+    while time.time() < deadline:
+        try:
+            task = _fetch_remote_task(task_id)
+            status = str(task.get("status") or "").lower()
+            if status == "completed":
+                _download_task_outputs(task, task_kind)
+                logger.info(f"[proxy-download] task={task_id} kind={task_kind} completed and downloaded")
+                return
+            if status == "failed":
+                logger.warning(f"[proxy-download] task={task_id} kind={task_kind} failed before download")
+                return
+        except Exception as e:
+            logger.warning(f"[proxy-download] poll task={task_id} failed: {e}")
+        time.sleep(DOWNLOAD_POLL_INTERVAL_S)
+    logger.warning(f"[proxy-download] task={task_id} kind={task_kind} timed out waiting for completion")
+
+
+def _submit_json_proxy(endpoint: str, payload: Dict[str, Any], task_kind: str, background_tasks: BackgroundTasks) -> Dict[str, Any]:
+    resp = requests.post(
+        _proxy_join_url(HUNYUAN_WORLD_BASE, endpoint),
+        headers={**_proxy_headers(), "Content-Type": "application/json"},
+        data=json.dumps(payload, ensure_ascii=False),
+        timeout=120,
+    )
+    txt = resp.text or ""
+    if not resp.ok:
+        raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"远端请求失败: {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail=f"远端返回不是合法 JSON: {txt[:300]}")
+    task_id = data.get("task_id")
+    if task_id:
+        _PROXY_TASK_KIND[task_id] = task_kind
+        background_tasks.add_task(_watch_and_download_task, task_id, task_kind)
+        data["proxy_poll_url"] = f"/proxy/tasks/{task_id}"
+    return data
+
+
+def _submit_multipart_proxy(endpoint: str, files: Dict[str, Any], data: Dict[str, Any], task_kind: str, background_tasks: BackgroundTasks) -> Dict[str, Any]:
+    resp = requests.post(
+        _proxy_join_url(HUNYUAN_WORLD_BASE, endpoint),
+        files=files,
+        data=data,
+        headers=_proxy_headers(),
+        timeout=300,
+    )
+    txt = resp.text or ""
+    if not resp.ok:
+        raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"远端上传失败: {resp.status_code}")
+    try:
+        payload = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail=f"远端返回不是合法 JSON: {txt[:300]}")
+    task_id = payload.get("task_id")
+    if task_id:
+        _PROXY_TASK_KIND[task_id] = task_kind
+        background_tasks.add_task(_watch_and_download_task, task_id, task_kind)
+        payload["proxy_poll_url"] = f"/proxy/tasks/{task_id}"
+    return payload
+
+
+@app.post("/proxy/generate_space_only")
+def proxy_generate_space_only(body: Dict[str, Any] = Body(...), background_tasks: BackgroundTasks = None, _: str = Depends(verify_token)):
+    return _submit_json_proxy("/generate_space_only", body, "space", background_tasks)
+
+
+@app.post("/proxy/generate_music_only")
+def proxy_generate_music_only(body: Dict[str, Any] = Body(...), background_tasks: BackgroundTasks = None, _: str = Depends(verify_token)):
+    return _submit_json_proxy("/generate_music_only", body, "audio", background_tasks)
+
+
+@app.post("/proxy/generate_scene_from_image")
+async def proxy_generate_scene_from_image(
+        background_tasks: BackgroundTasks,
+        image: UploadFile = File(...),
+        scene_name: str = Form(...),
+        image_prompt: str = Form(""),
+        world_prompt: str = Form(""),
+        _: str = Depends(verify_token),
+):
+    file_bytes = await image.read()
+    files = {
+        "image": (image.filename or "image.png", io.BytesIO(file_bytes), image.content_type or "application/octet-stream")
+    }
+    data = {
+        "scene_name": scene_name,
+        "image_prompt": image_prompt or "",
+        "world_prompt": world_prompt or "",
+    }
+    return _submit_multipart_proxy("/generate_scene_from_image", files, data, "space", background_tasks)
+
+
+@app.get("/proxy/tasks")
+def proxy_list_tasks(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
+    resp = requests.get(
+        _proxy_join_url(HUNYUAN_WORLD_BASE, f"/tasks?limit={limit}&offset={offset}"),
+        headers=_proxy_headers(),
+        timeout=60,
+    )
+    txt = resp.text or ""
+    if not resp.ok:
+        raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"远端任务列表获取失败: {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail=f"远端任务列表不是合法 JSON: {txt[:300]}")
+    tasks = data.get("tasks") if isinstance(data, dict) else None
+    iterable = tasks if isinstance(tasks, list) else (data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else [])
+    for item in iterable:
+        task_id = item.get("task_id")
+        if task_id and task_id in _PROXY_TASK_KIND:
+            item["proxy_poll_url"] = f"/proxy/tasks/{task_id}"
+    return data
+
+
+@app.get("/proxy/tasks/{task_id}")
+def proxy_task_detail(task_id: str, _: str = Depends(verify_token)):
+    task = _fetch_remote_task(task_id)
+    task_kind = _PROXY_TASK_KIND.get(task_id)
+    if not task_kind:
+        output_files = task.get("output_files") or {}
+        if any(k in output_files for k in ["music"]):
+            task_kind = "audio"
+        elif output_files:
+            task_kind = "space"
+    if task_kind and str(task.get("status") or "").lower() == "completed":
+        _download_task_outputs(task, task_kind)
+    if task_kind:
+        task["proxy_poll_url"] = f"/proxy/tasks/{task_id}"
+    return task
+
+
+@app.get("/downloads/{task_kind}/{task_id}/{filename}")
+def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token)):
+    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR if task_kind == "audio" else None
+    if not base_dir:
+        raise HTTPException(status_code=404, detail="未知下载类型")
+    safe_name = os.path.basename(filename)
+    file_path = os.path.abspath(os.path.join(base_dir, task_id, safe_name))
+    task_root = os.path.abspath(os.path.join(base_dir, task_id))
+    if not file_path.startswith(task_root):
+        raise HTTPException(status_code=400, detail="非法文件路径")
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    media_type, _ = mimetypes.guess_type(file_path)
+    return FileResponse(file_path, media_type=media_type or "application/octet-stream", filename=safe_name)
+
 
 # ---------------------------------------------------------------------------
 # 额外的聊天接口：阻塞式文本返回

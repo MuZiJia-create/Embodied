@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/PLYLoader.js"></script>
     
     <script>
         tailwind.config = {
@@ -77,6 +79,12 @@
         .tab-btn.active::after { content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: #C084FC; box-shadow: 0 0 10px #C084FC; }
         .tab-content { display: none; animation: fadeIn 0.4s ease; }
         .tab-content.active { display: block; }
+        .viewer-canvas { width: 100%; height: 360px; display: block; border-radius: 16px; background: radial-gradient(circle at center, rgba(30,41,59,0.8), rgba(2,6,23,0.95)); }
+        .mini-chip { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:999px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); color:#cbd5e1; font-size:12px; }
+        .scene-list-item { padding: 10px 12px; border-radius: 14px; cursor: pointer; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); color: #e2e8f0; transition: all .2s ease; }
+        .scene-list-item:hover { background: rgba(34,211,238,0.08); border-color: rgba(34,211,238,0.3); }
+        .scene-list-item.latest { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.35); box-shadow: 0 0 0 1px rgba(16,185,129,0.15) inset; }
+        .btn-busy { opacity: .7; pointer-events: none; }
 
         #toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,0.1); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.2); color: white; padding: 12px 24px; border-radius: 50px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); z-index: 9999; display: none; align-items: center; gap: 8px; }
     </style>
@@ -154,14 +162,21 @@
             <div id="workspace-studio" class="hidden flex-col h-full animate-fade-in glass-card">
                 <div class="px-6 py-4 border-b border-white/10 flex items-center gap-4 bg-white/[0.01]">
                     <button onclick="closeWorkspace()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors text-slate-300 hover:text-white"><i class="fa-solid fa-arrow-left"></i></button>
-                    <h2 class="text-lg font-semibold tracking-wide">语音服务 Studio</h2>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">已连接后端服务</span>
+                    <h2 id="workspace-title" class="text-lg font-semibold tracking-wide">语音服务 Studio</h2>
+                    <span id="workspace-badge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">已连接后端服务</span>
                 </div>
 
-                <div class="flex border-b border-white/5 px-6 pt-2 bg-black/20">
-                    <button class="tab-btn active" onclick="switchWorkspaceTab('tts')"><i class="fa-solid fa-file-audio mr-2"></i>语音合成 (TTS)</button>
-                    <button class="tab-btn" onclick="switchWorkspaceTab('clone')"><i class="fa-solid fa-dna mr-2"></i>声纹克隆 (Clone)</button>
-                    <button class="tab-btn" onclick="switchWorkspaceTab('asr')"><i class="fa-solid fa-wave-square mr-2"></i>实时识别 (ASR)</button>
+                <div id="workspace-tabs" class="flex border-b border-white/5 px-6 pt-2 bg-black/20 overflow-x-auto whitespace-nowrap">
+                    <button class="tab-btn active" data-tab="tts" onclick="switchWorkspaceTab('tts', this)"><i class="fa-solid fa-file-audio mr-2"></i>语音合成 (TTS)</button>
+                    <button class="tab-btn" data-tab="clone" onclick="switchWorkspaceTab('clone', this)"><i class="fa-solid fa-dna mr-2"></i>声纹克隆 (Clone)</button>
+                    <button class="tab-btn" data-tab="asr" onclick="switchWorkspaceTab('asr', this)"><i class="fa-solid fa-wave-square mr-2"></i>实时识别 (ASR)</button>
+                    <button class="tab-btn hidden" data-tab="avatar" onclick="switchWorkspaceTab('avatar', this)"><i class="fa-solid fa-vr-cardboard mr-2"></i>虚拟人生成</button>
+                    <button class="tab-btn hidden" data-tab="pose_gen" onclick="switchWorkspaceTab('pose_gen', this)"><i class="fa-solid fa-person-walking mr-2"></i>姿态生成</button>
+                    <button class="tab-btn hidden" data-tab="lips" onclick="switchWorkspaceTab('lips', this)"><i class="fa-solid fa-comment-dots mr-2"></i>口型生成</button>
+                    <button class="tab-btn hidden" data-tab="expression" onclick="switchWorkspaceTab('expression', this)"><i class="fa-solid fa-face-smile-wink mr-2"></i>表情生成</button>
+                    <button class="tab-btn hidden" data-tab="space" onclick="switchWorkspaceTab('space', this)"><i class="fa-solid fa-cubes mr-2"></i>空间生成</button>
+                    <button class="tab-btn hidden" data-tab="audio_gen" onclick="switchWorkspaceTab('audio_gen', this)"><i class="fa-solid fa-music mr-2"></i>音频生成</button>
+                    <button class="tab-btn hidden" data-tab="video_gen" onclick="switchWorkspaceTab('video_gen', this)"><i class="fa-solid fa-film mr-2"></i>视频生成</button>
                 </div>
 
                 <div class="flex-1 p-8 overflow-y-auto">
@@ -222,6 +237,339 @@
                         </div>
                     </div>
 
+                    <div id="ws-avatar" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-400/20 flex items-center justify-center text-indigo-300 text-xl"><i class="fa-solid fa-vr-cardboard"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">虚拟人生成</h3>
+                                        <p class="text-sm text-slate-400">占位页：保留模块入口与接口规划展示</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">角色描述 Prompt</label>
+                                        <textarea rows="5" class="dream-input resize-none" placeholder="例如：生成一位科技展厅讲解员，女性，半写实风格，深色商务服，友好专业"></textarea>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <input class="dream-input" placeholder="风格：写实 / 半写实 / 二次元" />
+                                        <input class="dream-input" placeholder="输出：2D 立绘 / 3D 模型" />
+                                    </div>
+                                    <div class="flex gap-4 pt-2">
+                                        <button class="btn-dream" onclick="showToast('虚拟人生成占位页已就绪')"><i class="fa-solid fa-user-astronaut"></i> 生成入口占位</button>
+                                        <button class="btn-glass" onclick="showToast('后续可在此接入真实虚拟人生成接口')"><i class="fa-solid fa-code"></i> 查看接口规划</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口规划</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre class="whitespace-pre-wrap">POST /api/avatar/generate
+
+{
+  "prompt": "科技展厅讲解员，半写实风格",
+  "style": "semi-realistic",
+  "output": "3d"
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">当前为前端占位页，待后端虚拟人生成能力接入。</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ws-pose_gen" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-400/20 flex items-center justify-center text-emerald-300 text-xl"><i class="fa-solid fa-person-walking"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">姿态生成</h3>
+                                        <p class="text-sm text-slate-400">占位页：动作驱动参数与接口草案展示</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <textarea rows="5" class="dream-input resize-none" placeholder="例如：根据演讲语义生成自然站姿、指向动作与转身节奏"></textarea>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <input class="dream-input" placeholder="动作风格：自然 / 夸张 / 稳重" />
+                                        <input class="dream-input" placeholder="时长：如 30s" />
+                                    </div>
+                                    <button class="btn-dream" onclick="showToast('姿态生成占位页已就绪')"><i class="fa-solid fa-person-rays"></i> 生成入口占位</button>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口规划</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre class="whitespace-pre-wrap">POST /api/pose/generate
+
+{
+  "prompt": "科技讲解动作序列",
+  "style": "natural",
+  "duration": 30
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">可在此接动作曲线、骨骼数据或动画片段预览。</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ws-lips" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-400/20 flex items-center justify-center text-sky-300 text-xl"><i class="fa-solid fa-comment-dots"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">口型生成</h3>
+                                        <p class="text-sm text-slate-400">占位页：音频驱动口型同步能力预留</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <input class="dream-input" placeholder="音频来源 URL / 文件标识" />
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <input class="dream-input" placeholder="语言：中文 / 英文" />
+                                        <input class="dream-input" placeholder="目标模型：2D / 3D" />
+                                    </div>
+                                    <button class="btn-dream" onclick="showToast('口型生成占位页已就绪')"><i class="fa-solid fa-volume-high"></i> 同步入口占位</button>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口规划</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre class="whitespace-pre-wrap">POST /api/lipsync/generate
+
+{
+  "audio_url": "https://example.com/demo.wav",
+  "language": "zh",
+  "target": "3d"
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">后续可补嘴型关键帧、viseme 序列或时间轴预览。</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ws-expression" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-400/20 flex items-center justify-center text-amber-300 text-xl"><i class="fa-solid fa-face-smile-wink"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">表情生成</h3>
+                                        <p class="text-sm text-slate-400">占位页：情绪与表情参数驱动的前端占位展示</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <textarea rows="5" class="dream-input resize-none" placeholder="例如：根据温暖讲解语气生成自然微笑、点头和眼神变化"></textarea>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <input class="dream-input" placeholder="情绪：开心 / 平静 / 严肃" />
+                                        <input class="dream-input" placeholder="强度：0~1" />
+                                    </div>
+                                    <button class="btn-dream" onclick="showToast('表情生成占位页已就绪')"><i class="fa-solid fa-face-smile"></i> 生成入口占位</button>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口规划</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre class="whitespace-pre-wrap">POST /api/expression/generate
+
+{
+  "prompt": "温暖讲解表情序列",
+  "emotion": "calm",
+  "intensity": 0.6
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">后续可补 blendshape、表情曲线和预览播放器。</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ws-space" class="tab-content space-y-6 max-w-6xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-400/20 flex items-center justify-center text-cyan-300 text-xl"><i class="fa-solid fa-cubes"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">空间生成</h3>
+                                        <p class="text-sm text-slate-400">支持文本生成、图生场景、历史场景加载与 PLY 预览</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">场景描述 Prompt</label>
+                                        <textarea id="space_prompt" rows="5" class="dream-input resize-none" placeholder="例如：生成一个未来感展厅空间，主色冷白+蓝紫，含中控大屏、虚拟人站位区与观众互动区"></textarea>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">场景名称</label>
+                                            <input id="space_scene_name" class="dream-input" placeholder="如：future_hall_demo" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">场景类别</label>
+                                            <select id="space_scene_class" class="dream-input">
+                                                <option value="indoor">indoor</option>
+                                                <option value="outdoor">outdoor</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">随机种子</label>
+                                            <input id="space_seed" type="number" class="dream-input" value="42" placeholder="42" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">说明</label>
+                                            <input id="space_style" class="dream-input" placeholder="可填风格备注，如科技感 / 展厅 / 写实" />
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">图生场景参考图</label>
+                                        <input id="space_image" type="file" accept="image/png,image/jpeg,image/webp" class="dream-input" />
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">图片辅助描述</label>
+                                            <input id="space_image_prompt" class="dream-input" placeholder="可选：补充参考图中的风格/结构" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">历史场景</label>
+                                            <select id="space_history" class="dream-input"></select>
+                                        </div>
+                                    </div>
+                                    <div class="flex gap-4 pt-2 flex-wrap">
+                                        <button id="btn_space_mock" class="btn-dream"><i class="fa-solid fa-wand-magic-sparkles"></i> 文本生成</button>
+                                        <button id="btn_space_from_image" class="btn-glass"><i class="fa-solid fa-image"></i> 图生场景</button>
+                                        <button id="btn_space_history_load" class="btn-glass"><i class="fa-solid fa-clock-rotate-left"></i> 加载历史场景</button>
+                                        <button id="btn_space_doc" class="btn-glass"><i class="fa-solid fa-code"></i> 查看接口说明</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10 space-y-4">
+                                <h4 class="text-lg font-semibold text-white">接口展示</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre id="space_api_preview" class="whitespace-pre-wrap">POST http://192.168.8.203:8001/generate_space_only
+Content-Type: application/json
+
+{
+  "world_prompt": "未来感展厅空间，含虚拟人站位区与互动区",
+  "scene_name": "future_hall_demo",
+  "scene_class": "indoor",
+  "seed": 42
+}</pre>
+                                </div>
+                                <div class="flex gap-2 flex-wrap">
+                                    <span class="mini-chip"><i class="fa-solid fa-network-wired"></i> 局域网 API</span>
+                                    <span class="mini-chip"><i class="fa-solid fa-cube"></i> PLY Mesh 预览</span>
+                                    <span class="mini-chip"><i class="fa-solid fa-folder-open"></i> 历史场景加载</span>
+                                </div>
+                                <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="text-sm text-slate-400 mb-2">返回结果预览</div>
+                                    <pre id="space_result" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[160px]">点击“文本生成”或“图生场景”后展示结果...</pre>
+                                </div>
+                                <div id="space_action_links" class="flex gap-3 flex-wrap"></div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                            <div class="glass-card p-6 bg-black/10 xl:col-span-2">
+                                <div class="flex items-center justify-between mb-4">
+                                    <h4 class="text-lg font-semibold text-white">PLY 场景预览</h4>
+                                    <div class="flex gap-2">
+                                        <button id="btn_viewer_reset" class="btn-glass"><i class="fa-solid fa-rotate-left"></i> 重置视角</button>
+                                        <button id="btn_viewer_spin" class="btn-glass"><i class="fa-solid fa-arrows-rotate"></i> 旋转开关</button>
+                                    </div>
+                                </div>
+                                <canvas id="space_viewer" class="viewer-canvas"></canvas>
+                                <div class="text-xs text-slate-400 mt-3">支持自动加载 mesh0 / mesh1；如果任务完成后返回 download_url，会自动拉取并展示。</div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">历史场景列表</h4>
+                                <div id="space_history_list" class="space-y-2 max-h-[360px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">正在加载历史任务...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ws-audio_gen" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-fuchsia-500/10 border border-fuchsia-400/20 flex items-center justify-center text-fuchsia-300 text-xl"><i class="fa-solid fa-music"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">音频生成</h3>
+                                        <p class="text-sm text-slate-400">保留原卡片入口，仅补充接口展示与试听占位</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">音频描述 Prompt</label>
+                                        <textarea id="audio_prompt" rows="5" class="dream-input resize-none" placeholder="例如：生成 15 秒未来展厅环境氛围音，轻电子、空间感、低频克制"></textarea>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">场景名称</label>
+                                            <input id="audio_scene_name" class="dream-input" placeholder="如：future_hall_demo" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">时长（秒）</label>
+                                            <input id="audio_duration" type="number" min="10" max="120" value="30" class="dream-input" />
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">音频类型</label>
+                                            <select id="audio_type" class="dream-input">
+                                                <option value="ambient">环境音</option>
+                                                <option value="bgm">背景音乐</option>
+                                                <option value="sfx">音效片段</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">说明</label>
+                                            <input id="audio_note" class="dream-input" placeholder="可填风格说明，如 chill / cinematic / electronic" />
+                                        </div>
+                                    </div>
+                                    <div class="flex gap-4 pt-2">
+                                        <button id="btn_audio_mock" class="btn-dream"><i class="fa-solid fa-wave-square"></i> 模拟生成请求</button>
+                                        <button id="btn_audio_doc" class="btn-glass"><i class="fa-solid fa-code"></i> 查看接口说明</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口展示</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre id="audio_api_preview" class="whitespace-pre-wrap">POST http://192.168.8.203:8001/generate_music_only
+Content-Type: application/json
+
+{
+  "music_prompt": "lofi ambient electronic background music for futuristic exhibition hall",
+  "scene_name": "future_hall_demo",
+  "music_duration": 30
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="text-sm text-slate-400 mb-2">返回结果预览</div>
+                                    <pre id="audio_result" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[160px]">点击“发起真实生成”后展示结果...</pre>
+                                </div>
+                                <div id="audio_action_links" class="flex gap-3 flex-wrap"></div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between mb-4">
+                                    <h4 class="text-lg font-semibold text-white">最新音频预览</h4>
+                                    <audio id="audio_player" controls class="w-full max-w-md"></audio>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">历史音频列表</h4>
+                                <div id="audio_history_list" class="space-y-2 max-h-[220px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">正在加载历史音频任务...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
             </div>
 
@@ -248,8 +596,8 @@
                     { id: 'pose_gen', icon: 'fa-person-walking', title: '姿态生成', desc: '根据语义与节奏生成自然的躯干肢体动作。', action: '模块规划中', color: 'slate' },
                     { id: 'lips', icon: 'fa-comment-dots', title: '口型生成', desc: '基于音频特征提取，驱动高精度、时序对齐的口型变化。', action: '模块规划中', color: 'slate' },
                     { id: 'expression', icon: 'fa-face-smile-wink', title: '表情生成', desc: '生成符合当前对话语境的面部微表情与肌肉运动。', action: '模块规划中', color: 'slate' },
-                    { id: 'space', icon: 'fa-cubes', title: '空间生成', desc: '构建虚拟人所在的 3D 物理与声学环境空间。', action: '模块规划中', color: 'slate' },
-                    { id: 'audio_gen', icon: 'fa-music', title: '音频生成', desc: '生成符合场景需求的环境音效或背景音乐序列。', action: '模块规划中', color: 'slate' },
+                    { id: 'space', icon: 'fa-cubes', title: '空间生成', desc: '构建虚拟人所在的 3D 物理与声学环境空间。', action: '进入模块', color: 'cyan' },
+                    { id: 'audio_gen', icon: 'fa-music', title: '音频生成', desc: '生成符合场景需求的环境音效或背景音乐序列。', action: '进入模块', color: 'fuchsia' },
                     { id: 'video_gen', icon: 'fa-film', title: '视频生成', desc: '多通道视音频流的同步生成、渲染与视频流下发。', action: '模块规划中', color: 'slate' }
                 ]
             },
@@ -389,8 +737,10 @@
                 };
                 
                 const cssClass = colorMap[card.color] || colorMap['slate'];
-                const clickAction = (key === 'voice') 
-                    ? `openWorkspace('${card.id}')` 
+                const interactiveVirtualCards = ['space', 'audio_gen'];
+                const isInteractive = (key === 'voice') || (key === 'virtual' && interactiveVirtualCards.includes(card.id));
+                const clickAction = isInteractive
+                    ? `openWorkspace('${card.id}')`
                     : `showToast('『${card.title}』模块算法底座尚在研发中，敬请期待。')`;
                 
                 const html = `
@@ -400,7 +750,7 @@
                         <p class="text-[15px] text-slate-400 mb-6 flex-1 leading-relaxed">${card.desc}</p>
                         <div class="text-sm font-medium border-t border-white/5 pt-4 flex items-center justify-between">
                             <span>${card.action}</span>
-                            ${key === 'voice' ? '<i class="fa-solid fa-arrow-right"></i>' : '<i class="fa-solid fa-lock text-slate-500"></i>'}
+                            ${isInteractive ? '<i class="fa-solid fa-arrow-right"></i>' : '<i class="fa-solid fa-lock text-slate-500"></i>'}
                         </div>
                     </div>
                 `;
@@ -408,22 +758,123 @@
             });
         }
 
+        const virtualTabs = ['avatar', 'pose_gen', 'lips', 'expression', 'space', 'audio_gen', 'video_gen'];
+
+        const workspaceConfigs = {
+            tts: {
+                title: '语音服务 Studio',
+                badge: '已连接后端服务',
+                tabs: ['tts', 'clone', 'asr']
+            },
+            clone: {
+                title: '语音服务 Studio',
+                badge: '已连接后端服务',
+                tabs: ['tts', 'clone', 'asr']
+            },
+            asr: {
+                title: '语音服务 Studio',
+                badge: '已连接后端服务',
+                tabs: ['tts', 'clone', 'asr']
+            },
+            avatar: {
+                title: '虚拟人与空间 Studio',
+                badge: '模块规划中',
+                tabs: virtualTabs
+            },
+            pose_gen: {
+                title: '虚拟人与空间 Studio',
+                badge: '模块规划中',
+                tabs: virtualTabs
+            },
+            lips: {
+                title: '虚拟人与空间 Studio',
+                badge: '模块规划中',
+                tabs: virtualTabs
+            },
+            expression: {
+                title: '虚拟人与空间 Studio',
+                badge: '模块规划中',
+                tabs: virtualTabs
+            },
+            space: {
+                title: '虚拟人与空间 Studio',
+                badge: '空间生成接口展示',
+                tabs: virtualTabs
+            },
+            audio_gen: {
+                title: '虚拟人与空间 Studio',
+                badge: '音频生成接口展示',
+                tabs: virtualTabs
+            },
+            video_gen: {
+                title: '虚拟人与空间 Studio',
+                badge: '模块规划中',
+                tabs: virtualTabs
+            }
+        };
+
+        const workspaceBadgeClassMap = {
+            voice: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
+            planning: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
+            space: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
+            audio: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30'
+        };
+
+        function syncWorkspaceShell(tabId) {
+            const config = workspaceConfigs[tabId] || workspaceConfigs.tts;
+            const titleEl = document.getElementById('workspace-title');
+            const badgeEl = document.getElementById('workspace-badge');
+            const tabsWrap = document.getElementById('workspace-tabs');
+
+            if (titleEl) titleEl.textContent = config.title;
+            if (badgeEl) {
+                badgeEl.textContent = config.badge;
+                badgeEl.className = 'px-2 py-0.5 rounded text-[10px] font-mono border ' + (
+                    tabId === 'space' ? workspaceBadgeClassMap.space :
+                    tabId === 'audio_gen' ? workspaceBadgeClassMap.audio :
+                    virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
+                    workspaceBadgeClassMap.voice
+                );
+            }
+
+            if (tabsWrap) {
+                tabsWrap.querySelectorAll('[data-tab]').forEach(btn => {
+                    btn.style.display = config.tabs.includes(btn.dataset.tab) ? 'inline-flex' : 'none';
+                });
+            }
+        }
+
         function openWorkspace(tabId) {
             document.getElementById('module-overview').style.display = 'none';
             document.getElementById('workspace-studio').style.display = 'flex';
+            syncWorkspaceShell(tabId);
             switchWorkspaceTab(tabId);
         }
 
         function closeWorkspace() {
+            syncWorkspaceShell('tts');
             document.getElementById('workspace-studio').style.display = 'none';
             document.getElementById('module-overview').style.display = 'flex';
         }
 
-        function switchWorkspaceTab(tabId) {
+        function switchWorkspaceTab(tabId, triggerEl = null) {
             document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-            event.currentTarget.classList.add('active');
-            document.getElementById(`ws-${tabId}`).classList.add('active');
+
+            const target = document.getElementById(`ws-${tabId}`);
+            const tabButton = triggerEl || document.querySelector(`#workspace-tabs [data-tab="${tabId}"]`);
+
+            if (tabButton) {
+                tabButton.classList.add('active');
+            }
+
+            if (target) {
+                target.classList.add('active');
+            } else if (virtualTabs.includes(tabId)) {
+                showToast(`『${tabButton?.textContent?.trim() || tabId}』模块暂未开放，当前先展示接口入口。`);
+                const fallback = document.getElementById('ws-space') || document.getElementById('ws-audio_gen');
+                if (fallback) fallback.classList.add('active');
+            }
 
             if (tabId === 'tts') fetchSpeakers();
         }
@@ -543,6 +994,484 @@
                 }
             }
         }
+
+        const HUNYUAN_WORLD_BASE = '';
+        const taskPollers = new Map();
+        let spaceViewer = null;
+
+        function slugifySceneName(input, fallback = 'demo_scene') {
+            const value = (input || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+            return value || `${fallback}_${Date.now()}`;
+        }
+
+        function buildSpacePayload() {
+            const prompt = document.getElementById('space_prompt')?.value.trim() || '';
+            const note = document.getElementById('space_style')?.value.trim() || '';
+            return {
+                world_prompt: note ? `${prompt}；补充要求：${note}` : prompt,
+                scene_name: slugifySceneName(document.getElementById('space_scene_name')?.value, 'space_scene'),
+                scene_class: document.getElementById('space_scene_class')?.value || 'indoor',
+                seed: Number(document.getElementById('space_seed')?.value || 42)
+            };
+        }
+
+        function buildAudioPayload() {
+            const prompt = document.getElementById('audio_prompt')?.value.trim() || '';
+            const type = document.getElementById('audio_type')?.value || 'ambient';
+            const note = document.getElementById('audio_note')?.value.trim() || '';
+            const composedPrompt = [prompt, type, note].filter(Boolean).join(', ');
+            return {
+                music_prompt: composedPrompt,
+                scene_name: slugifySceneName(document.getElementById('audio_scene_name')?.value, 'music_scene'),
+                music_duration: Number(document.getElementById('audio_duration')?.value || 30)
+            };
+        }
+
+        function updateApiPreview(preId, endpoint, payload) {
+            const el = document.getElementById(preId);
+            if (!el) return;
+            el.textContent = `POST ${endpoint}\nContent-Type: application/json\n\n${JSON.stringify(payload, null, 2)}`;
+        }
+
+        async function fetchJsonWithTextFallback(url, options = {}) {
+            const res = await fetch(url, options);
+            const text = await res.text();
+            let data;
+            try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+            if (!res.ok) {
+                throw new Error(data.detail || data.message || data.raw || `HTTP ${res.status}`);
+            }
+            return data;
+        }
+
+        async function withButtonBusy(btn, busyText, doneText, task) {
+            if (!btn) return await task();
+            const oldHtml = btn.innerHTML;
+            btn.classList.add('btn-busy');
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${busyText}`;
+            try {
+                const result = await task();
+                btn.classList.remove('btn-busy');
+                btn.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${doneText}`;
+                setTimeout(() => { btn.innerHTML = oldHtml; }, 1200);
+                return result;
+            } catch (error) {
+                btn.classList.remove('btn-busy');
+                btn.innerHTML = oldHtml;
+                throw error;
+            }
+        }
+
+        function forceDownload(url, filename = '') {
+            const a = document.createElement('a');
+            a.href = url;
+            if (filename) a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+
+        function createActionButton(label, icon, kind = 'glass') {
+            const btn = document.createElement('button');
+            btn.className = kind === 'dream' ? 'btn-dream' : 'btn-glass';
+            btn.innerHTML = `<i class="fa-solid ${icon}"></i> ${label}`;
+            return btn;
+        }
+
+        function renderSpaceActions(task) {
+            const wrap = document.getElementById('space_action_links');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const files = task.local_files || task.output_files || {};
+
+            const addPreview = (key, label) => {
+                const url = files[key]?.download_url || '';
+                if (!url) return;
+                const btn = createActionButton(`预览 ${label}`, 'cube', 'dream');
+                btn.onclick = async () => {
+                    await withButtonBusy(btn, '预览中...', '已预览', async () => {
+                        await loadPlyFromUrl(url);
+                        showToast(`已加载 ${label}`);
+                    });
+                };
+                wrap.appendChild(btn);
+            };
+
+            const addDownload = (key, label, icon = 'download') => {
+                const url = files[key]?.download_url || '';
+                if (!url) return;
+                const btn = createActionButton(`下载 ${label}`, icon);
+                btn.onclick = async () => {
+                    await withButtonBusy(btn, '下载中...', '已下载', async () => {
+                        forceDownload(url, files[key]?.filename || '');
+                    });
+                };
+                wrap.appendChild(btn);
+            };
+
+            addPreview('mesh0', 'mesh0');
+            addPreview('mesh1', 'mesh1');
+            addDownload('mesh0', 'mesh0');
+            addDownload('mesh1', 'mesh1');
+            addDownload('panorama', 'panorama', 'image');
+            addDownload('metadata', 'metadata', 'file-code');
+        }
+
+        function renderAudioActions(task) {
+            const wrap = document.getElementById('audio_action_links');
+            const player = document.getElementById('audio_player');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const files = task.local_files || task.output_files || {};
+            const musicUrl = files.music?.download_url || '';
+            const metadataUrl = files.metadata?.download_url || '';
+
+            if (musicUrl) {
+                const playBtn = createActionButton('播放 music', 'play', 'dream');
+                playBtn.onclick = async () => {
+                    await withButtonBusy(playBtn, '播放中...', '已切换', async () => {
+                        if (player) {
+                            player.src = musicUrl;
+                            await player.play().catch(() => {});
+                        }
+                    });
+                };
+                wrap.appendChild(playBtn);
+
+                const dlBtn = createActionButton('下载 music', 'download');
+                dlBtn.onclick = async () => {
+                    await withButtonBusy(dlBtn, '下载中...', '已下载', async () => {
+                        forceDownload(musicUrl, files.music?.filename || '');
+                    });
+                };
+                wrap.appendChild(dlBtn);
+
+                if (player) player.src = musicUrl;
+            }
+
+            if (metadataUrl) {
+                const metaBtn = createActionButton('下载 metadata', 'file-code');
+                metaBtn.onclick = async () => {
+                    await withButtonBusy(metaBtn, '下载中...', '已下载', async () => {
+                        forceDownload(metadataUrl, files.metadata?.filename || '');
+                    });
+                };
+                wrap.appendChild(metaBtn);
+            }
+        }
+
+        function renderTaskStatus(resultId, payload, task) {
+            const outputFiles = task.output_files || {};
+            const localFiles = task.local_files || {};
+            const filesForUi = Object.keys(localFiles).length ? localFiles : outputFiles;
+            const downloadEntries = Object.entries(filesForUi).map(([key, value]) => {
+                const url = value?.download_url || '';
+                return url ? `${key}: ${url}` : `${key}: available`;
+            });
+
+            document.getElementById(resultId).textContent = JSON.stringify({
+                request: payload,
+                task_id: task.task_id,
+                scene_name: task.scene_name,
+                status: task.status,
+                progress: task.progress,
+                message: task.message,
+                auto_downloaded: task.auto_downloaded,
+                output_files: outputFiles,
+                local_files: localFiles,
+                download_links: downloadEntries
+            }, null, 2);
+
+            if (resultId === 'space_result' && task.status === 'completed') {
+                renderSpaceActions(task);
+                const meshUrl = filesForUi.mesh0?.download_url || filesForUi.mesh1?.download_url || '';
+                if (meshUrl) loadPlyFromUrl(meshUrl);
+                loadSceneHistory();
+            }
+
+            if (resultId === 'audio_result' && task.status === 'completed') {
+                renderAudioActions(task);
+                loadAudioHistory();
+            }
+        }
+
+        function stopTaskPolling(resultId) {
+            const timer = taskPollers.get(resultId);
+            if (timer) {
+                clearInterval(timer);
+                taskPollers.delete(resultId);
+            }
+        }
+
+        async function startTaskPolling(taskId, resultId, payload) {
+            stopTaskPolling(resultId);
+            const poll = async () => {
+                try {
+                    const task = await fetchJsonWithTextFallback(`/proxy/tasks/${taskId}`, { headers: getAuthHeaders() });
+                    renderTaskStatus(resultId, payload, task);
+                    if (['completed', 'failed'].includes(task.status)) {
+                        stopTaskPolling(resultId);
+                        showToast(task.status === 'completed' ? '任务已完成，文件已由后端接管下载' : '任务执行失败');
+                    }
+                } catch (error) {
+                    stopTaskPolling(resultId);
+                    document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
+                    showToast('任务状态查询失败');
+                }
+            };
+            await poll();
+            const timer = setInterval(poll, 2500);
+            taskPollers.set(resultId, timer);
+        }
+
+        function initSpaceViewer() {
+            const canvas = document.getElementById('space_viewer');
+            if (!canvas || spaceViewer || !window.THREE) return;
+            const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+            renderer.setPixelRatio(window.devicePixelRatio || 1);
+            renderer.setSize(canvas.clientWidth || canvas.offsetWidth, canvas.clientHeight || 360, false);
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0b1220);
+            const camera = new THREE.PerspectiveCamera(60, (canvas.clientWidth || 640) / (canvas.clientHeight || 360), 0.1, 1000);
+            camera.position.set(0, 1.2, 3.5);
+            const ambient = new THREE.AmbientLight(0xffffff, 0.8); scene.add(ambient);
+            const light = new THREE.DirectionalLight(0xffffff, 1.1); light.position.set(3, 4, 5); scene.add(light);
+            const root = new THREE.Group(); scene.add(root);
+            const grid = new THREE.GridHelper(8, 16, 0x334155, 0x1e293b); root.add(grid);
+            const loader = new THREE.PLYLoader();
+            const state = { renderer, scene, camera, root, loader, rotating: true, meshGroup: null };
+            function animate() {
+                if (state.rotating && state.meshGroup) state.meshGroup.rotation.y += 0.003;
+                renderer.render(scene, camera);
+                requestAnimationFrame(animate);
+            }
+            animate();
+            spaceViewer = state;
+        }
+
+        async function loadPlyFromUrl(url) {
+            initSpaceViewer();
+            if (!spaceViewer) return;
+            const { root, loader } = spaceViewer;
+            if (spaceViewer.meshGroup) {
+                root.remove(spaceViewer.meshGroup);
+                spaceViewer.meshGroup.traverse?.(obj => {
+                    if (obj.geometry) obj.geometry.dispose?.();
+                    if (obj.material) {
+                        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose?.());
+                        else obj.material.dispose?.();
+                    }
+                });
+            }
+            const buf = await fetch(url).then(r => r.arrayBuffer());
+            const geometry = loader.parse(buf);
+            if (!geometry.attributes.normal) geometry.computeVertexNormals();
+            const material = geometry.hasAttribute('color')
+                ? new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0.05 })
+                : new THREE.MeshStandardMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, roughness: 0.95, metalness: 0.02 });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.rotation.x = -Math.PI / 2;
+            const box = new THREE.Box3().setFromObject(mesh);
+            const center = box.getCenter(new THREE.Vector3());
+            mesh.position.sub(center);
+            const group = new THREE.Group();
+            group.add(mesh);
+            root.add(group);
+            spaceViewer.meshGroup = group;
+        }
+
+        async function loadSceneHistory() {
+            const listEl = document.getElementById('space_history_list');
+            const selectEl = document.getElementById('space_history');
+            if (!listEl || !selectEl) return;
+            listEl.innerHTML = '<div class="text-slate-500">正在加载历史任务...</div>';
+            selectEl.innerHTML = '<option value="">-- 选择历史场景 --</option>';
+            try {
+                const data = await fetchJsonWithTextFallback(`/proxy/tasks?limit=20&offset=0`, { headers: getAuthHeaders() });
+                const tasks = Array.isArray(data.tasks) ? data.tasks : (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []));
+                const completed = tasks.filter(t => t.status === 'completed' && (t.output_files?.mesh0 || t.output_files?.mesh1 || t.output_files?.panorama));
+                if (!completed.length) {
+                    listEl.innerHTML = '<div class="text-slate-500">暂无已完成历史场景</div>';
+                    return;
+                }
+                listEl.innerHTML = '';
+                completed.forEach((task, index) => {
+                    const option = document.createElement('option');
+                    option.value = task.task_id;
+                    option.textContent = `${index === 0 ? '【最新】' : ''}${task.scene_name || task.task_id} (${task.task_id.slice(0, 8)})`;
+                    selectEl.appendChild(option);
+
+                    const item = document.createElement('button');
+                    item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.scene_name || 'unnamed_scene'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id}</div>`;
+                    item.onclick = async () => {
+                        const detail = await fetchJsonWithTextFallback(`/proxy/tasks/${task.task_id}`, { headers: getAuthHeaders() });
+                        renderTaskStatus('space_result', { source: 'history' }, detail);
+                    };
+                    listEl.appendChild(item);
+                });
+            } catch (error) {
+                listEl.innerHTML = `<div class="text-rose-300">历史任务加载失败：${error.message}</div>`;
+            }
+        }
+
+        async function loadAudioHistory() {
+            const listEl = document.getElementById('audio_history_list');
+            if (!listEl) return;
+            listEl.innerHTML = '<div class="text-slate-500">正在加载历史音频任务...</div>';
+            try {
+                const data = await fetchJsonWithTextFallback(`/proxy/tasks?limit=20&offset=0`, { headers: getAuthHeaders() });
+                const tasks = Array.isArray(data.tasks) ? data.tasks : (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []));
+                const completed = tasks.filter(t => t.status === 'completed' && t.output_files?.music);
+                if (!completed.length) {
+                    listEl.innerHTML = '<div class="text-slate-500">暂无已完成历史音频</div>';
+                    return;
+                }
+                listEl.innerHTML = '';
+                completed.forEach((task, index) => {
+                    const item = document.createElement('button');
+                    item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.scene_name || 'unnamed_music'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id}</div>`;
+                    item.onclick = async () => {
+                        const detail = await fetchJsonWithTextFallback(`/proxy/tasks/${task.task_id}`, { headers: getAuthHeaders() });
+                        renderTaskStatus('audio_result', { source: 'history' }, detail);
+                    };
+                    listEl.appendChild(item);
+                });
+            } catch (error) {
+                listEl.innerHTML = `<div class="text-rose-300">历史音频加载失败：${error.message}</div>`;
+            }
+        }
+
+        function bindVirtualRealActions() {
+            const btnSpaceMock = document.getElementById('btn_space_mock');
+            const btnSpaceDoc = document.getElementById('btn_space_doc');
+            const btnSpaceFromImage = document.getElementById('btn_space_from_image');
+            const btnSpaceHistoryLoad = document.getElementById('btn_space_history_load');
+            const btnAudioMock = document.getElementById('btn_audio_mock');
+            const btnAudioDoc = document.getElementById('btn_audio_doc');
+            const btnViewerReset = document.getElementById('btn_viewer_reset');
+            const btnViewerSpin = document.getElementById('btn_viewer_spin');
+
+            if (btnSpaceMock) {
+                btnSpaceMock.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> 文本生成';
+                btnSpaceMock.onclick = async () => {
+                    const payload = buildSpacePayload();
+                    if (!payload.world_prompt) return showToast('请先输入空间生成描述');
+                    updateApiPreview('space_api_preview', '/generate_space_only', payload);
+                    document.getElementById('space_result').textContent = '正在提交任务...';
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_space_only`, {
+                            method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                        });
+                        document.getElementById('space_result').textContent = JSON.stringify(data, null, 2);
+                        showToast(`空间任务已提交：${data.task_id}`);
+                        if (data.task_id) startTaskPolling(data.task_id, 'space_result', payload);
+                    } catch (error) {
+                        document.getElementById('space_result').textContent = `提交失败：${error.message}`;
+                        showToast(`空间生成失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnSpaceFromImage) {
+                btnSpaceFromImage.onclick = async () => {
+                    const file = document.getElementById('space_image')?.files?.[0];
+                    const sceneName = slugifySceneName(document.getElementById('space_scene_name')?.value, 'image_scene');
+                    const imagePrompt = document.getElementById('space_image_prompt')?.value.trim() || '';
+                    const worldPrompt = document.getElementById('space_prompt')?.value.trim() || '';
+                    if (!file) return showToast('请先选择参考图');
+                    const fd = new FormData();
+                    fd.append('image', file);
+                    fd.append('scene_name', sceneName);
+                    if (imagePrompt) fd.append('image_prompt', imagePrompt);
+                    if (worldPrompt) fd.append('world_prompt', worldPrompt);
+                    document.getElementById('space_result').textContent = '正在提交图生场景任务...';
+                    document.getElementById('space_api_preview').textContent = `POST /proxy/generate_scene_from_image\nContent-Type: multipart/form-data\n\nimage=<binary>\nscene_name=${sceneName}\nimage_prompt=${imagePrompt}`;
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_scene_from_image`, {
+                            method: 'POST', headers: getAuthHeaders(), body: fd
+                        });
+                        document.getElementById('space_result').textContent = JSON.stringify(data, null, 2);
+                        showToast(`图生场景任务已提交：${data.task_id}`);
+                        if (data.task_id) startTaskPolling(data.task_id, 'space_result', { scene_name: sceneName, source: 'image' });
+                    } catch (error) {
+                        document.getElementById('space_result').textContent = `提交失败：${error.message}`;
+                        showToast(`图生场景失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnSpaceHistoryLoad) {
+                btnSpaceHistoryLoad.onclick = async () => {
+                    const taskId = document.getElementById('space_history')?.value;
+                    if (!taskId) return showToast('请先选择历史场景');
+                    try {
+                        const detail = await fetchJsonWithTextFallback(`/proxy/tasks/${taskId}`, { headers: getAuthHeaders() });
+                        renderTaskStatus('space_result', { source: 'history' }, detail);
+                        showToast('历史场景已加载');
+                    } catch (error) {
+                        showToast(`加载历史场景失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnSpaceDoc) {
+                btnSpaceDoc.onclick = () => {
+                    updateApiPreview('space_api_preview', '/generate_space_only', buildSpacePayload());
+                    showToast('已更新空间生成真实接口示例');
+                };
+            }
+
+            if (btnAudioMock) {
+                btnAudioMock.innerHTML = '<i class="fa-solid fa-wave-square"></i> 发起真实生成';
+                btnAudioMock.onclick = async () => {
+                    const payload = buildAudioPayload();
+                    if (!payload.music_prompt) return showToast('请先输入音频生成描述');
+                    updateApiPreview('audio_api_preview', '/generate_music_only', payload);
+                    document.getElementById('audio_result').textContent = '正在提交任务...';
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_music_only`, {
+                            method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                        });
+                        document.getElementById('audio_result').textContent = JSON.stringify(data, null, 2);
+                        showToast(`音频任务已提交：${data.task_id}`);
+                        if (data.task_id) startTaskPolling(data.task_id, 'audio_result', payload);
+                    } catch (error) {
+                        document.getElementById('audio_result').textContent = `提交失败：${error.message}`;
+                        showToast(`音频生成失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnAudioDoc) {
+                btnAudioDoc.onclick = () => {
+                    updateApiPreview('audio_api_preview', '/generate_music_only', buildAudioPayload());
+                    showToast('已更新音频生成真实接口示例');
+                };
+            }
+
+            if (btnViewerReset) {
+                btnViewerReset.onclick = () => {
+                    initSpaceViewer();
+                    if (spaceViewer) spaceViewer.camera.position.set(0, 1.2, 3.5);
+                };
+            }
+
+            if (btnViewerSpin) {
+                btnViewerSpin.onclick = () => {
+                    initSpaceViewer();
+                    if (spaceViewer) spaceViewer.rotating = !spaceViewer.rotating;
+                    showToast(spaceViewer?.rotating ? '已开启自动旋转' : '已关闭自动旋转');
+                };
+            }
+
+            initSpaceViewer();
+            loadSceneHistory();
+            loadAudioHistory();
+        }
+
+        bindVirtualRealActions();
 
         let controller = null, reader = null, streaming = false, player = null;
         
