@@ -562,7 +562,10 @@ Content-Type: application/json
                                 </div>
                             </div>
                             <div class="glass-card p-6 bg-black/10">
-                                <h4 class="text-lg font-semibold text-white mb-4">历史音频列表</h4>
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <h4 class="text-lg font-semibold text-white">历史音频列表</h4>
+                                    <button id="btn_audio_history_refresh" class="btn-glass text-xs"><i class="fa-solid fa-rotate-right"></i> 刷新</button>
+                                </div>
                                 <div id="audio_history_list" class="space-y-2 max-h-[220px] overflow-y-auto text-sm text-slate-300">
                                     <div class="text-slate-500">正在加载历史音频任务...</div>
                                 </div>
@@ -879,6 +882,8 @@ Content-Type: application/json
             }
 
             if (tabId === 'tts') fetchSpeakers();
+            if (tabId === 'space') loadSceneHistory().catch(() => {});
+            if (tabId === 'audio_gen') loadAudioHistory().catch(() => {});
         }
 
         // 文件名回显
@@ -1332,7 +1337,9 @@ Content-Type: application/json
             try {
                 const data = await fetchJsonWithTextFallback(`/proxy/tasks?limit=20&offset=0`, { headers: getAuthHeaders() });
                 const tasks = Array.isArray(data.tasks) ? data.tasks : (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []));
-                const completed = tasks.filter(t => t.status === 'completed' && (t.output_files?.music || t.output_files?.background_music || t.local_files?.music || t.local_files?.background_music));
+                const completed = tasks
+                    .filter(t => t.status === 'completed' && (t.output_files?.music || t.output_files?.background_music || t.local_files?.music || t.local_files?.background_music))
+                    .sort((a, b) => String(b.task_id || '').localeCompare(String(a.task_id || '')));
                 if (!completed.length) {
                     listEl.innerHTML = '<div class="text-slate-500">暂无已完成历史音频</div>';
                     return;
@@ -1360,6 +1367,7 @@ Content-Type: application/json
             const btnSpaceHistoryLoad = document.getElementById('btn_space_history_load');
             const btnAudioMock = document.getElementById('btn_audio_mock');
             const btnAudioDoc = document.getElementById('btn_audio_doc');
+            const btnAudioHistoryRefresh = document.getElementById('btn_audio_history_refresh');
             const btnViewerReset = document.getElementById('btn_viewer_reset');
             const btnViewerSpin = document.getElementById('btn_viewer_spin');
 
@@ -1458,6 +1466,13 @@ Content-Type: application/json
                 btnAudioDoc.onclick = () => {
                     updateApiPreview('audio_api_preview', '/generate_music_only', buildAudioPayload());
                     showToast('已更新音频生成真实接口示例');
+                };
+            }
+
+            if (btnAudioHistoryRefresh) {
+                btnAudioHistoryRefresh.onclick = async () => {
+                    await loadAudioHistory();
+                    showToast('历史音频已刷新');
                 };
             }
 
