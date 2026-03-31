@@ -890,6 +890,13 @@ Content-Type: application/json
             return authToken ? { 'Authorization': 'Bearer ' + authToken } : {};
         };
 
+        const withAuthToken = (url) => {
+            if (!url) return '';
+            if (!authToken) return url;
+            const sep = url.includes('?') ? '&' : '?';
+            return `${url}${sep}token=${encodeURIComponent(authToken)}`;
+        };
+
         // 【拉取声纹库】
         async function fetchSpeakers() {
             try {
@@ -1085,7 +1092,7 @@ Content-Type: application/json
             const files = task.local_files || task.output_files || {};
 
             const addPreview = (key, label) => {
-                const url = files[key]?.download_url || '';
+                const url = withAuthToken(files[key]?.download_url || '');
                 if (!url) return;
                 const btn = createActionButton(`预览 ${label}`, 'cube', 'dream');
                 btn.onclick = async () => {
@@ -1124,8 +1131,8 @@ Content-Type: application/json
             wrap.innerHTML = '';
             const files = task.local_files || task.output_files || {};
             const mainAudio = files.music || files.background_music || null;
-            const musicUrl = mainAudio?.download_url || '';
-            const metadataUrl = files.metadata?.download_url || '';
+            const musicUrl = withAuthToken(mainAudio?.download_url || '');
+            const metadataUrl = withAuthToken(files.metadata?.download_url || '');
 
             if (musicUrl) {
                 const playBtn = createActionButton('播放 music', 'play', 'dream');

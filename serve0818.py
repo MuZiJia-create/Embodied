@@ -49,7 +49,7 @@ from urllib3.util.retry import Retry
 import secrets
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Request, Query, Depends, BackgroundTasks
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Request, Query, Depends, BackgroundTasks, Header
 
 try:
     import torchaudio
@@ -407,6 +407,21 @@ async def verify_token(token: str = Depends(oauth2_scheme)):
     return token
 
 
+async def verify_token_flexible(
+        token: Optional[str] = Query(None),
+        authorization: Optional[str] = Header(None),
+):
+    bearer = None
+    if authorization:
+        parts = authorization.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            bearer = parts[1].strip()
+    final_token = token or bearer
+    if not final_token or final_token not in ACTIVE_TOKENS:
+        raise HTTPException(status_code=401, detail="无效或过期的 Token")
+    return final_token
+
+
 
 # 提供根路由，优先返回 static/index.html，其次回退到仓库根目录 web.html
 @app.get("/")
@@ -689,7 +704,7 @@ def proxy_task_detail(task_id: str, _: str = Depends(verify_token)):
 
 
 @app.get("/downloads/{task_kind}/{task_id}/{filename}")
-def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token)):
+def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token_flexible)):
     base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR if task_kind == "audio" else None
     if not base_dir:
         raise HTTPException(status_code=404, detail="未知下载类型")
