@@ -357,11 +357,14 @@ DEFAULT_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
 
 # ================== 空间/音频生成代理配置 ==================
 HUNYUAN_WORLD_BASE = os.getenv("HUNYUAN_WORLD_BASE", "http://192.168.8.203:8001").rstrip("/")
+MODEL3D_BASE = os.getenv("MODEL3D_BASE", "https://3d.app.xdo.icu:443").rstrip("/")
 GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
 SPACE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "space")
 AUDIO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "audio")
+MODEL3D_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "model3d")
 os.makedirs(SPACE_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(AUDIO_DOWNLOAD_DIR, exist_ok=True)
+os.makedirs(MODEL3D_DOWNLOAD_DIR, exist_ok=True)
 DOWNLOAD_POLL_INTERVAL_S = float(os.getenv("DOWNLOAD_POLL_INTERVAL_S", "2.5"))
 DOWNLOAD_TIMEOUT_S = float(os.getenv("DOWNLOAD_TIMEOUT_S", "900"))
 _PROXY_TASK_KIND: Dict[str, str] = {}
@@ -502,7 +505,7 @@ def _ensure_local_copy(remote_url: str, task_kind: str, task_id: str, key: str, 
     if not remote_url:
         return None
 
-    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR
+    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR if task_kind == "audio" else MODEL3D_DOWNLOAD_DIR
     task_dir = os.path.join(base_dir, task_id)
     os.makedirs(task_dir, exist_ok=True)
 
@@ -730,7 +733,7 @@ def proxy_task_detail(task_id: str, _: str = Depends(verify_token)):
 
 @app.get("/downloads/{task_kind}/{task_id}/{filename}")
 def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token_flexible)):
-    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR if task_kind == "audio" else None
+    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR if task_kind == "audio" else MODEL3D_DOWNLOAD_DIR if task_kind == "model3d" else None
     if not base_dir:
         raise HTTPException(status_code=404, detail="未知下载类型")
     safe_name = os.path.basename(filename)
