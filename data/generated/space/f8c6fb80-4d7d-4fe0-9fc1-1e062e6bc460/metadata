@@ -1,0 +1,24 @@
+{
+  "task_id": "f8c6fb80-4d7d-4fe0-9fc1-1e062e6bc460",
+  "scene_name": "happy",
+  "world_prompt": "[仅生成音乐]",
+  "music_prompt": "Upbeat, cheerful instrumental music with a bright and positive mood. \nTempo around 110–130 BPM. \nLight and bouncy rhythm with a catchy melody. \nInstruments include piano, acoustic guitar, ukulele, claps, and light percussion. \nClean, modern production with a warm and uplifting atmosphere. \nNo vocals, instrumental only., ambient",
+  "status": "generating_music",
+  "output_dir": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/f8c6fb80-4d7d-4fe0-9fc1-1e062e6bc460",
+  "created_at": "2026-03-31T09:58:26.414837",
+  "updated_at": "2026-03-31T09:58:57.161650",
+  "progress": 90,
+  "message": "背景音乐生成完成",
+  "error": null,
+  "params": {
+    "scene_class": "outdoor",
+    "labels_fg1": "",
+    "labels_fg2": "",
+    "music_duration": 10,
+    "seed": 42,
+    "generate_music": true
+  },
+  "output_files": {
+    "background_music": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/f8c6fb80-4d7d-4fe0-9fc1-1e062e6bc460/background_music.wav"
+  }
+}
