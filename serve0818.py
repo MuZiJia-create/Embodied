@@ -651,6 +651,240 @@ def _submit_multipart_proxy(endpoint: str, files: Dict[str, Any], data: Dict[str
     return payload
 
 
+def _base_dir_for_task_kind(task_kind: str) -> Optional[str]:
+    if task_kind == "space":
+        return SPACE_DOWNLOAD_DIR
+    if task_kind == "audio":
+        return AUDIO_DOWNLOAD_DIR
+    if task_kind == "model3d":
+        return MODEL3D_DOWNLOAD_DIR
+    return None
+
+
+def _local_download_info(task_kind: str, task_id: str, filename: str) -> Optional[Dict[str, Any]]:
+    base_dir = _base_dir_for_task_kind(task_kind)
+    if not base_dir:
+        return None
+    safe_name = os.path.basename(filename or "")
+    if not safe_name:
+        return None
+    local_path = os.path.join(base_dir, task_id, safe_name)
+    if not os.path.exists(local_path):
+        return None
+    media_type, _ = mimetypes.guess_type(local_path)
+    return {
+        "local_path": local_path,
+        "filename": safe_name,
+        "download_url": f"/downloads/{task_kind}/{task_id}/{safe_name}",
+        "media_type": media_type or "application/octet-stream",
+        "size": os.path.getsize(local_path),
+    }
+
+
+def _model3d_metadata_path(task_id: str) -> str:
+    return os.path.join(MODEL3D_DOWNLOAD_DIR, task_id, "metadata.json")
+
+
+def _build_model3d_task_payload(task_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    meta = dict(meta or {})
+    files = dict(meta.get("files") or {})
+    if not files.get("model"):
+        task_dir = os.path.join(MODEL3D_DOWNLOAD_DIR, task_id)
+        if os.path.isdir(task_dir):
+            for entry in os.listdir(task_dir):
+                if entry.lower().endswith(".glb"):
+                    files["model"] = entry
+                    break
+    if os.path.exists(_model3d_metadata_path(task_id)):
+        files["metadata"] = "metadata.json"
+
+    local_files: Dict[str, Any] = {}
+    for key, filename in files.items():
+        info = _local_download_info("model3d", task_id, filename)
+        if info:
+            local_files[key] = info
+
+    output_files = {
+        key: {
+            "filename": value["filename"],
+            "download_url": value["download_url"],
+            "media_type": value["media_type"],
+            "size": value["size"],
+        }
+        for key, value in local_files.items()
+    }
+
+    task = {
+        "task_id": task_id,
+        "task_kind": "model3d",
+        "status": meta.get("status") or ("completed" if "model" in local_files else "missing"),
+        "progress": meta.get("progress", 100 if "model" in local_files else 0),
+        "message": meta.get("message") or ("model ready" if "model" in local_files else "model file missing"),
+        "model_name": meta.get("model_name") or task_id,
+        "scene_name": meta.get("model_name") or task_id,
+        "quality": meta.get("quality") or "custom",
+        "note": meta.get("note") or "",
+        "created_at": meta.get("created_at") or "",
+        "updated_at": meta.get("updated_at") or "",
+        "request": meta.get("request") or {},
+        "source_image": meta.get("source_image") or {},
+        "files": files,
+        "output_files": output_files,
+        "local_files": local_files,
+        "auto_downloaded": "model" in local_files,
+        "filename": (local_files.get("model") or {}).get("filename", ""),
+    }
+    return task
+
+
+def _load_model3d_task(task_id: str) -> Dict[str, Any]:
+    task_dir = os.path.join(MODEL3D_DOWNLOAD_DIR, task_id)
+    if not os.path.isdir(task_dir):
+        raise HTTPException(status_code=404, detail="3D model task not found")
+
+    metadata_path = _model3d_metadata_path(task_id)
+    meta: Dict[str, Any] = {}
+    if os.path.exists(metadata_path):
+        try:
+            with open(metadata_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+        except Exception as e:
+            logger.warning(f"[model3d] failed to load metadata for {task_id}: {e}")
+            meta = {}
+    return _build_model3d_task_payload(task_id, meta)
+
+
+def _list_model3d_tasks() -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not os.path.isdir(MODEL3D_DOWNLOAD_DIR):
+        return items
+
+    for entry in os.scandir(MODEL3D_DOWNLOAD_DIR):
+        if not entry.is_dir():
+            continue
+        try:
+            task = _load_model3d_task(entry.name)
+            task["_sort_ts"] = entry.stat().st_mtime
+            items.append(task)
+        except Exception as e:
+            logger.warning(f"[model3d] skip task {entry.name}: {e}")
+    items.sort(key=lambda x: x.get("_sort_ts", 0), reverse=True)
+    for item in items:
+        item.pop("_sort_ts", None)
+    return items
+
+
+@app.post("/proxy/generate_3d_model")
+def proxy_generate_3d_model(body: Dict[str, Any] = Body(...), _: str = Depends(verify_token)):
+    image_base64 = str(body.get("image") or "").strip()
+    if not image_base64:
+        raise HTTPException(status_code=400, detail="image is required")
+
+    task_id = str(uuid.uuid4())
+    model_name = _safe_slug(str(body.get("model_name") or "").strip(), "model3d")
+    quality = str(body.get("quality") or "high").strip() or "high"
+    note = str(body.get("note") or "").strip()
+
+    remote_payload: Dict[str, Any] = {"image": image_base64}
+    for key in ["num_inference_steps", "guidance_scale", "octree_resolution", "seed", "texture"]:
+        if key in body and body.get(key) is not None:
+            remote_payload[key] = body.get(key)
+
+    try:
+        resp = requests.post(
+            _proxy_join_url(MODEL3D_BASE, "/generate"),
+            headers={"Content-Type": "application/json", "Accept": "application/octet-stream, model/gltf-binary, application/json"},
+            data=json.dumps(remote_payload, ensure_ascii=False),
+            timeout=600,
+        )
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"3D model service request failed: {e}")
+
+    if not resp.ok:
+        detail = resp.text or f"HTTP {resp.status_code}"
+        try:
+            detail_json = resp.json()
+            detail = detail_json.get("detail") or detail_json.get("message") or detail
+        except Exception:
+            pass
+        raise HTTPException(status_code=resp.status_code, detail=detail[:500])
+
+    content_type = (resp.headers.get("Content-Type") or "").lower()
+    if "application/json" in content_type:
+        try:
+            payload = resp.json()
+        except Exception:
+            payload = {"detail": resp.text[:500]}
+        raise HTTPException(status_code=502, detail=payload.get("detail") or payload.get("message") or "unexpected JSON response from 3D model service")
+
+    task_dir = os.path.join(MODEL3D_DOWNLOAD_DIR, task_id)
+    os.makedirs(task_dir, exist_ok=True)
+
+    model_filename = f"{model_name}.glb"
+    model_path = os.path.join(task_dir, model_filename)
+    with open(model_path, "wb") as f:
+        f.write(resp.content)
+
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+    metadata = {
+        "task_id": task_id,
+        "task_kind": "model3d",
+        "status": "completed",
+        "progress": 100,
+        "message": "model ready",
+        "model_name": model_name,
+        "quality": quality,
+        "note": note,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+        "request": {
+            "quality": quality,
+            "num_inference_steps": remote_payload.get("num_inference_steps"),
+            "guidance_scale": remote_payload.get("guidance_scale"),
+            "octree_resolution": remote_payload.get("octree_resolution"),
+            "seed": remote_payload.get("seed"),
+            "texture": remote_payload.get("texture"),
+            "image_length": len(image_base64),
+        },
+        "source_image": {
+            "filename": str(body.get("image_name") or "").strip(),
+            "mime_type": str(body.get("image_type") or "").strip(),
+        },
+        "files": {
+            "model": model_filename,
+            "metadata": "metadata.json",
+        },
+    }
+    with open(_model3d_metadata_path(task_id), "w", encoding="utf-8") as f:
+        json.dump(metadata, f, ensure_ascii=False, indent=2)
+
+    return _load_model3d_task(task_id)
+
+
+@app.get("/proxy/models")
+def proxy_list_models(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
+    items = _list_model3d_tasks()
+    sliced = items[offset: offset + limit]
+    summaries = [
+        {
+            "task_id": item.get("task_id"),
+            "model_name": item.get("model_name"),
+            "filename": item.get("filename"),
+            "quality": item.get("quality"),
+            "status": item.get("status"),
+            "created_at": item.get("created_at"),
+            "updated_at": item.get("updated_at"),
+        }
+        for item in sliced
+    ]
+    return {"items": summaries, "total": len(items), "limit": limit, "offset": offset}
+
+
+@app.get("/proxy/models/{task_id}")
+def proxy_model_detail(task_id: str, _: str = Depends(verify_token)):
+    return _load_model3d_task(task_id)
+
+
 @app.post("/proxy/generate_space_only")
 def proxy_generate_space_only(body: Dict[str, Any] = Body(...), background_tasks: BackgroundTasks = None, _: str = Depends(verify_token)):
     return _submit_json_proxy("/generate_space_only", body, "space", background_tasks)
