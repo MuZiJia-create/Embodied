@@ -10,3 +10,4 @@ env/
 *.log
 serve0818_head.txt
 serve0818_tail.txt
+data/generated/model3d/
