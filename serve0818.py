@@ -21,6 +21,7 @@ FastAPI 服务：FunASR + CosyVoice
 """
 
 import os
+import copy
 import io
 import re
 import ssl
@@ -358,13 +359,18 @@ DEFAULT_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
 # ================== 空间/音频生成代理配置 ==================
 HUNYUAN_WORLD_BASE = os.getenv("HUNYUAN_WORLD_BASE", "http://192.168.8.203:8001").rstrip("/")
 MODEL3D_BASE = os.getenv("MODEL3D_BASE", "https://3d.app.xdo.icu:443").rstrip("/")
+COMFYUI_BASE = os.getenv("COMFYUI_BASE", "http://192.168.8.203:8188").rstrip("/")
+COMFYUI_SONG_WORKFLOW_PATH = os.getenv("COMFYUI_SONG_WORKFLOW_PATH", os.path.join(BASE_DIR, "HeartMula(1).json"))
+COMFYUI_TIMEOUT_S = float(os.getenv("COMFYUI_TIMEOUT_S", "600"))
 GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
 SPACE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "space")
 AUDIO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "audio")
 MODEL3D_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "model3d")
+SONG_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "song")
 os.makedirs(SPACE_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(AUDIO_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(MODEL3D_DOWNLOAD_DIR, exist_ok=True)
+os.makedirs(SONG_DOWNLOAD_DIR, exist_ok=True)
 DOWNLOAD_POLL_INTERVAL_S = float(os.getenv("DOWNLOAD_POLL_INTERVAL_S", "2.5"))
 DOWNLOAD_TIMEOUT_S = float(os.getenv("DOWNLOAD_TIMEOUT_S", "900"))
 _PROXY_TASK_KIND: Dict[str, str] = {}
@@ -658,6 +664,8 @@ def _base_dir_for_task_kind(task_kind: str) -> Optional[str]:
         return AUDIO_DOWNLOAD_DIR
     if task_kind == "model3d":
         return MODEL3D_DOWNLOAD_DIR
+    if task_kind == "song":
+        return SONG_DOWNLOAD_DIR
     return None
 
 
@@ -774,6 +782,350 @@ def _list_model3d_tasks() -> List[Dict[str, Any]]:
     return items
 
 
+# ================== ComfyUI 歌曲生成（HeartMuLa） ==================
+_COMFYUI_SONG_TEMPLATE_LOCK = threading.RLock()
+_COMFYUI_SONG_TEMPLATE: Optional[Dict[str, Any]] = None
+_COMFYUI_SONG_TEMPLATE_MTIME: float = 0.0
+
+
+def _read_json_maybe(path: str) -> Optional[Dict[str, Any]]:
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+def _write_json(path: str, data: Dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def _song_task_dir(task_id: str) -> str:
+    return os.path.join(SONG_DOWNLOAD_DIR, task_id)
+
+
+def _song_meta_path(task_id: str) -> str:
+    return os.path.join(_song_task_dir(task_id), "metadata.json")
+
+
+def _load_song_meta(task_id: str) -> Dict[str, Any]:
+    meta = _read_json_maybe(_song_meta_path(task_id))
+    if not meta:
+        raise HTTPException(status_code=404, detail="song task not found")
+    return meta
+
+
+def _save_song_meta(task_id: str, meta: Dict[str, Any]) -> None:
+    _write_json(_song_meta_path(task_id), meta)
+
+
+def _find_prompt_node_id(prompt: Dict[str, Any], class_type: str) -> Optional[str]:
+    for nid, node in (prompt or {}).items():
+        if isinstance(node, dict) and node.get("class_type") == class_type:
+            return str(nid)
+    return None
+
+
+def _load_comfyui_song_template() -> Dict[str, Any]:
+    """
+    读取 ComfyUI 工作流模板（prompt 格式），并返回深拷贝，避免被调用方修改缓存。
+    """
+    global _COMFYUI_SONG_TEMPLATE, _COMFYUI_SONG_TEMPLATE_MTIME
+    path = (COMFYUI_SONG_WORKFLOW_PATH or "").strip()
+    if not path:
+        raise RuntimeError("COMFYUI_SONG_WORKFLOW_PATH is empty")
+    if not os.path.exists(path):
+        raise RuntimeError(f"ComfyUI workflow not found: {path}")
+
+    mtime = 0.0
+    try:
+        mtime = os.path.getmtime(path)
+    except Exception:
+        mtime = 0.0
+
+    with _COMFYUI_SONG_TEMPLATE_LOCK:
+        if _COMFYUI_SONG_TEMPLATE is not None and _COMFYUI_SONG_TEMPLATE_MTIME == mtime:
+            return copy.deepcopy(_COMFYUI_SONG_TEMPLATE)
+
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        if not isinstance(obj, dict):
+            raise RuntimeError("ComfyUI workflow template must be a JSON object")
+        _COMFYUI_SONG_TEMPLATE = obj
+        _COMFYUI_SONG_TEMPLATE_MTIME = mtime
+        return copy.deepcopy(_COMFYUI_SONG_TEMPLATE)
+
+
+def _comfyui_url(path: str) -> str:
+    return _proxy_join_url(COMFYUI_BASE, path)
+
+
+def _comfyui_get_history(prompt_id: str) -> Dict[str, Any]:
+    if not prompt_id:
+        raise RuntimeError("prompt_id is empty")
+    url = _comfyui_url(f"/history/{prompt_id}")
+    try:
+        resp = requests.get(url, timeout=60)
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"Cannot reach ComfyUI: {e}")
+    txt = resp.text or ""
+    if not resp.ok:
+        raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"ComfyUI history error: {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail=f"ComfyUI history is not JSON: {txt[:300]}")
+
+    if isinstance(data, dict) and prompt_id in data and isinstance(data.get(prompt_id), dict):
+        return data[prompt_id]
+    return data if isinstance(data, dict) else {"raw": data}
+
+
+def _comfyui_find_audio_files(obj: Any) -> List[Dict[str, str]]:
+    """
+    从 ComfyUI history 对象里尽可能解析音频文件信息：
+    {"filename": "...", "subfolder": "...", "type": "output"}。
+    """
+    exts = (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac")
+    found: List[Dict[str, str]] = []
+
+    def walk(x: Any):
+        if isinstance(x, dict):
+            fn = x.get("filename")
+            if isinstance(fn, str) and fn.lower().endswith(exts):
+                found.append({
+                    "filename": fn,
+                    "subfolder": str(x.get("subfolder") or ""),
+                    "type": str(x.get("type") or "output"),
+                })
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for it in x:
+                walk(it)
+
+    walk(obj)
+    # dedupe
+    uniq: List[Dict[str, str]] = []
+    seen = set()
+    for it in found:
+        key = (it.get("filename", ""), it.get("subfolder", ""), it.get("type", ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(it)
+    return uniq
+
+
+def _comfyui_download_file(file_desc: Dict[str, str], out_path: str, req_id: str = "") -> str:
+    filename = (file_desc.get("filename") or "").strip()
+    subfolder = (file_desc.get("subfolder") or "").strip()
+    ftype = (file_desc.get("type") or "output").strip() or "output"
+    if not filename:
+        raise RuntimeError("empty filename in ComfyUI output")
+
+    params = {"filename": filename, "subfolder": subfolder, "type": ftype}
+    view_paths = ["/view", "/api/view"]
+    last_error: Optional[str] = None
+    for view_path in view_paths:
+        url = _comfyui_url(view_path)
+        try:
+            resp = requests.get(url, params=params, timeout=COMFYUI_TIMEOUT_S, stream=True)
+        except requests.RequestException as e:
+            last_error = str(e)
+            continue
+        try:
+            if resp.status_code != 200:
+                last_error = resp.text[:200]
+                continue
+            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            with open(out_path, "wb") as f:
+                for chunk in resp.iter_content(1024 * 256):
+                    if chunk:
+                        f.write(chunk)
+            logger.info(f"[song][{req_id}] downloaded -> {out_path}")
+            return out_path
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+    raise RuntimeError(f"download audio from ComfyUI failed: {last_error or 'unknown'}")
+
+
+def _build_song_task_payload(task_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    meta = dict(meta or {})
+    files = dict(meta.get("files") or {})
+    if os.path.exists(_song_meta_path(task_id)):
+        files.setdefault("metadata", "metadata.json")
+
+    local_files: Dict[str, Any] = {}
+    for key, filename in files.items():
+        info = _local_download_info("song", task_id, filename)
+        if info:
+            local_files[key] = info
+
+    output_files = {
+        key: {
+            "filename": value["filename"],
+            "download_url": value["download_url"],
+            "media_type": value["media_type"],
+            "size": value["size"],
+        }
+        for key, value in local_files.items()
+    }
+
+    status = str(meta.get("status") or "queued").lower()
+    progress = int(meta.get("progress", 0 if status in ("queued", "pending") else 50 if status in ("running",) else 100 if status == "completed" else 0))
+    message = str(meta.get("message") or "")
+    song_name = str(meta.get("song_name") or meta.get("scene_name") or task_id).strip() or task_id
+    tags = str(meta.get("tags") or (meta.get("request") or {}).get("tags") or "").strip()
+    lyrics = str(meta.get("lyrics") or (meta.get("request") or {}).get("lyrics") or "").strip()
+
+    comfyui_info = dict(meta.get("comfyui") or {})
+    prompt_id = str(comfyui_info.get("prompt_id") or meta.get("prompt_id") or "").strip()
+
+    return {
+        "task_id": task_id,
+        "task_kind": "song",
+        "status": status,
+        "progress": progress,
+        "message": message,
+        "scene_name": song_name,
+        "song_name": song_name,
+        "tags": tags,
+        "lyrics": lyrics,
+        "created_at": meta.get("created_at") or "",
+        "updated_at": meta.get("updated_at") or "",
+        "request": meta.get("request") or {},
+        "comfyui": {**comfyui_info, "prompt_id": prompt_id} if prompt_id or comfyui_info else {},
+        "files": files,
+        "output_files": output_files,
+        "local_files": local_files,
+        "auto_downloaded": bool(local_files.get("song") or local_files.get("audio")),
+        "proxy_poll_url": f"/proxy/songs/{task_id}",
+        "filename": (local_files.get("song") or local_files.get("audio") or {}).get("filename", ""),
+    }
+
+
+def _load_song_task(task_id: str) -> Dict[str, Any]:
+    meta = _load_song_meta(task_id)
+    return _build_song_task_payload(task_id, meta)
+
+
+def _list_song_tasks() -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not os.path.isdir(SONG_DOWNLOAD_DIR):
+        return items
+    for entry in os.scandir(SONG_DOWNLOAD_DIR):
+        if not entry.is_dir():
+            continue
+        try:
+            task = _load_song_task(entry.name)
+            task["_sort_ts"] = entry.stat().st_mtime
+            items.append(task)
+        except Exception as e:
+            logger.warning(f"[song] skip task {entry.name}: {e}")
+    items.sort(key=lambda x: x.get("_sort_ts", 0), reverse=True)
+    for item in items:
+        item.pop("_sort_ts", None)
+    return items
+
+
+def _refresh_song_task(task_id: str, allow_download: bool = True) -> Dict[str, Any]:
+    meta = _load_song_meta(task_id)
+    status = str(meta.get("status") or "queued").lower()
+
+    # 已经完成且文件存在，则直接返回
+    existing = meta.get("files") or {}
+    audio_name = existing.get("song") or existing.get("audio") or ""
+    if status == "completed" and audio_name and os.path.exists(os.path.join(_song_task_dir(task_id), os.path.basename(audio_name))):
+        return _build_song_task_payload(task_id, meta)
+
+    prompt_id = str((meta.get("comfyui") or {}).get("prompt_id") or meta.get("prompt_id") or "").strip()
+    if not prompt_id:
+        return _build_song_task_payload(task_id, meta)
+
+    try:
+        hist = _comfyui_get_history(prompt_id)
+    except Exception as e:
+        meta["status"] = status if status in ("queued", "running") else "queued"
+        meta["progress"] = int(meta.get("progress") or 0)
+        meta["message"] = f"comfyui unreachable: {e}"
+        meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        _save_song_meta(task_id, meta)
+        return _build_song_task_payload(task_id, meta)
+
+    outputs = hist.get("outputs") if isinstance(hist, dict) else None
+    status_obj = hist.get("status") if isinstance(hist, dict) else None
+    status_str = ""
+    if isinstance(status_obj, dict):
+        status_str = str(status_obj.get("status_str") or status_obj.get("status") or "").lower()
+
+    audio_files = _comfyui_find_audio_files(outputs or hist)
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+
+    if status_str in ("error", "failed"):
+        meta["status"] = "failed"
+        meta["progress"] = 100
+        meta["message"] = "comfyui failed"
+        meta["updated_at"] = now_iso
+        _save_song_meta(task_id, meta)
+        return _build_song_task_payload(task_id, meta)
+
+    if not audio_files:
+        meta["status"] = "running"
+        meta["progress"] = max(int(meta.get("progress") or 0), 30)
+        meta["message"] = "running"
+        meta["updated_at"] = now_iso
+        _save_song_meta(task_id, meta)
+        return _build_song_task_payload(task_id, meta)
+
+    # 有输出文件
+    meta.setdefault("output_files", {})
+    meta["output_files"]["song"] = audio_files[0]
+
+    if allow_download:
+        filename = os.path.basename(audio_files[0].get("filename") or f"{task_id}.flac")
+        local_path = os.path.join(_song_task_dir(task_id), filename)
+        try:
+            _comfyui_download_file(audio_files[0], local_path, req_id=task_id[:8])
+            meta.setdefault("files", {})
+            meta["files"]["song"] = filename
+            meta["status"] = "completed"
+            meta["progress"] = 100
+            meta["message"] = "song ready"
+            meta["updated_at"] = now_iso
+            _save_song_meta(task_id, meta)
+        except Exception as e:
+            meta["status"] = "running"
+            meta["progress"] = max(int(meta.get("progress") or 0), 50)
+            meta["message"] = f"download pending: {e}"
+            meta["updated_at"] = now_iso
+            _save_song_meta(task_id, meta)
+
+    return _build_song_task_payload(task_id, meta)
+
+
+def _watch_and_download_song(task_id: str):
+    deadline = time.time() + DOWNLOAD_TIMEOUT_S
+    while time.time() < deadline:
+        try:
+            task = _refresh_song_task(task_id, allow_download=True)
+            status = str(task.get("status") or "").lower()
+            if status in ("completed", "failed"):
+                return
+        except Exception as e:
+            logger.warning(f"[song] poll task={task_id} failed: {e}")
+        time.sleep(DOWNLOAD_POLL_INTERVAL_S)
+    logger.warning(f"[song] task={task_id} timed out waiting for completion")
+
+
 @app.post("/proxy/generate_3d_model")
 def proxy_generate_3d_model(body: Dict[str, Any] = Body(...), _: str = Depends(verify_token)):
     image_base64 = str(body.get("image") or "").strip()
@@ -885,6 +1237,133 @@ def proxy_model_detail(task_id: str, _: str = Depends(verify_token)):
     return _load_model3d_task(task_id)
 
 
+@app.post("/proxy/generate_song")
+def proxy_generate_song(
+        body: Dict[str, Any] = Body(...),
+        background_tasks: BackgroundTasks = None,
+        _: str = Depends(verify_token),
+):
+    tags = str(body.get("tags") or "").strip()
+    lyrics = str(body.get("lyrics") or "").strip()
+    song_name = str(body.get("song_name") or body.get("scene_name") or "").strip()
+    if not tags:
+        raise HTTPException(status_code=400, detail="tags is required")
+    if not lyrics:
+        raise HTTPException(status_code=400, detail="lyrics is required")
+
+    # 本地任务 ID（用于历史与下载路径）；ComfyUI 会返回自己的 prompt_id
+    task_id = uuid.uuid4().hex
+
+    # 使用工作流模板构建 prompt
+    prompt = _load_comfyui_song_template()
+    gen_id = _find_prompt_node_id(prompt, "HeartMuLaMusicGenerator")
+    if not gen_id:
+        raise HTTPException(status_code=500, detail="workflow missing HeartMuLaMusicGenerator node")
+
+    # 可选参数覆盖
+    duration_seconds = body.get("duration_seconds")
+    if duration_seconds is None:
+        duration_seconds = body.get("duration")  # 兼容前端可能用 duration
+    try:
+        duration_seconds_i = int(duration_seconds) if duration_seconds is not None else int(prompt[gen_id]["inputs"].get("duration_seconds") or 150)
+    except Exception:
+        duration_seconds_i = 150
+    duration_seconds_i = max(10, min(600, duration_seconds_i))
+
+    seed = body.get("seed")
+    try:
+        seed_i = int(seed) if seed is not None else int(secrets.randbelow(2**31))
+    except Exception:
+        seed_i = int(secrets.randbelow(2**31))
+
+    prompt[gen_id].setdefault("inputs", {})
+    prompt[gen_id]["inputs"]["lyrics"] = lyrics
+    prompt[gen_id]["inputs"]["tags"] = tags
+    prompt[gen_id]["inputs"]["duration_seconds"] = duration_seconds_i
+    prompt[gen_id]["inputs"]["seed"] = seed_i
+    # 允许外部覆盖温度等参数
+    for key in ["temperature", "top_k", "cfg_scale"]:
+        if key in body and body.get(key) is not None:
+            prompt[gen_id]["inputs"][key] = body.get(key)
+
+    save_id = _find_prompt_node_id(prompt, "SaveAudio")
+    if save_id:
+        prompt[save_id].setdefault("inputs", {})
+        # 让 ComfyUI 输出放到 output/song/<task_id>_*.flac，便于定位
+        prompt[save_id]["inputs"]["filename_prefix"] = f"song/{task_id}"
+
+    payload = {"prompt": prompt, "client_id": uuid.uuid4().hex}
+    url = _comfyui_url("/prompt")
+    try:
+        resp = requests.post(url, json=payload, timeout=60)
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"Cannot reach ComfyUI: {e}")
+    txt = resp.text or ""
+    if not resp.ok:
+        raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"ComfyUI error: {resp.status_code}")
+    try:
+        js = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail=f"ComfyUI response is not JSON: {txt[:300]}")
+
+    prompt_id = str(js.get("prompt_id") or "").strip()
+    number = js.get("number")
+    if not prompt_id:
+        raise HTTPException(status_code=502, detail=f"ComfyUI missing prompt_id: {js}")
+
+    os.makedirs(_song_task_dir(task_id), exist_ok=True)
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+    meta = {
+        "task_id": task_id,
+        "task_kind": "song",
+        "status": "queued",
+        "progress": 0,
+        "message": "queued",
+        "song_name": song_name or task_id,
+        "tags": tags,
+        "lyrics": lyrics,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+        "request": {
+            "tags": tags,
+            "lyrics": lyrics,
+            "song_name": song_name or "",
+            "duration_seconds": duration_seconds_i,
+            "seed": seed_i,
+            "temperature": prompt[gen_id]["inputs"].get("temperature"),
+            "top_k": prompt[gen_id]["inputs"].get("top_k"),
+            "cfg_scale": prompt[gen_id]["inputs"].get("cfg_scale"),
+        },
+        "comfyui": {
+            "base": COMFYUI_BASE,
+            "prompt_id": prompt_id,
+            "number": number,
+        },
+        "files": {
+            "metadata": "metadata.json",
+        },
+    }
+    _save_song_meta(task_id, meta)
+
+    # 后台拉取输出，避免前端必须一直轮询才会下载
+    if background_tasks is not None:
+        background_tasks.add_task(_watch_and_download_song, task_id)
+
+    return _load_song_task(task_id)
+
+
+@app.get("/proxy/songs")
+def proxy_list_songs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
+    items = _list_song_tasks()
+    sliced = items[offset: offset + limit]
+    return {"items": sliced, "total": len(items), "limit": limit, "offset": offset}
+
+
+@app.get("/proxy/songs/{task_id}")
+def proxy_song_detail(task_id: str, _: str = Depends(verify_token)):
+    return _refresh_song_task(task_id, allow_download=True)
+
+
 @app.post("/proxy/generate_space_only")
 def proxy_generate_space_only(body: Dict[str, Any] = Body(...), background_tasks: BackgroundTasks = None, _: str = Depends(verify_token)):
     return _submit_json_proxy("/generate_space_only", body, "space", background_tasks)
@@ -967,7 +1446,12 @@ def proxy_task_detail(task_id: str, _: str = Depends(verify_token)):
 
 @app.get("/downloads/{task_kind}/{task_id}/{filename}")
 def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token_flexible)):
-    base_dir = SPACE_DOWNLOAD_DIR if task_kind == "space" else AUDIO_DOWNLOAD_DIR if task_kind == "audio" else MODEL3D_DOWNLOAD_DIR if task_kind == "model3d" else None
+    base_dir = {
+        "space": SPACE_DOWNLOAD_DIR,
+        "audio": AUDIO_DOWNLOAD_DIR,
+        "model3d": MODEL3D_DOWNLOAD_DIR,
+        "song": SONG_DOWNLOAD_DIR,
+    }.get(task_kind)
     if not base_dir:
         raise HTTPException(status_code=404, detail="未知下载类型")
     safe_name = os.path.basename(filename)
