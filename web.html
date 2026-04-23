@@ -175,6 +175,7 @@
                     <button class="tab-btn hidden" data-tab="expression" onclick="switchWorkspaceTab('expression', this)"><i class="fa-solid fa-face-smile-wink mr-2"></i>表情生成</button>
                     <button class="tab-btn hidden" data-tab="space" onclick="switchWorkspaceTab('space', this)"><i class="fa-solid fa-cubes mr-2"></i>空间生成</button>
                     <button class="tab-btn hidden" data-tab="audio_gen" onclick="switchWorkspaceTab('audio_gen', this)"><i class="fa-solid fa-music mr-2"></i>音频生成</button>
+                    <button class="tab-btn hidden" data-tab="song_gen" onclick="switchWorkspaceTab('song_gen', this)"><i class="fa-solid fa-compact-disc mr-2"></i>歌曲生成</button>
                     <button class="tab-btn hidden" data-tab="model3d" onclick="switchWorkspaceTab('model3d', this)"><i class="fa-solid fa-cube mr-2"></i>3D模型生成</button>
                     <button class="tab-btn hidden" data-tab="video_gen" onclick="switchWorkspaceTab('video_gen', this)"><i class="fa-solid fa-film mr-2"></i>视频生成</button>
                 </div>
@@ -576,6 +577,87 @@ Content-Type: application/json
                         </div>
                     </div>
 
+                    <div id="ws-song_gen" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-fuchsia-500/10 border border-fuchsia-400/20 flex items-center justify-center text-fuchsia-300 text-xl"><i class="fa-solid fa-compact-disc"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">歌曲生成 (ComfyUI)</h3>
+                                        <p class="text-sm text-slate-400">输入 tags 与歌词，调用局域网 ComfyUI HeartMuLa 工作流生成歌曲音频，并自动保存历史。</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">歌曲名称（可选）</label>
+                                        <input id="song_name" class="dream-input" placeholder="如：heartmula_demo" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">Tags</label>
+                                        <input id="song_tags" class="dream-input" placeholder="如：pop, upbeat, female vocal, edm" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">歌词</label>
+                                        <textarea id="song_lyrics" rows="7" class="dream-input resize-none" placeholder="逐行输入歌词..."></textarea>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">时长（秒，可选）</label>
+                                            <input id="song_duration" type="number" min="10" max="600" value="150" class="dream-input" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">seed（可选）</label>
+                                            <input id="song_seed" type="number" class="dream-input" placeholder="留空则随机" />
+                                        </div>
+                                    </div>
+                                    <div class="flex gap-4 pt-2">
+                                        <button id="btn_song_generate" class="btn-dream"><i class="fa-solid fa-compact-disc"></i> 生成歌曲</button>
+                                        <button id="btn_song_doc" class="btn-glass"><i class="fa-solid fa-code"></i> 查看接口示例</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口展示</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre id="song_api_preview" class="whitespace-pre-wrap">POST /proxy/generate_song
+Content-Type: application/json
+
+{
+  "song_name": "heartmula_demo",
+  "tags": "pop, upbeat, female vocal",
+  "lyrics": "your lyrics here...",
+  "duration_seconds": 150
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="text-sm text-slate-400 mb-2">返回结果预览</div>
+                                    <pre id="song_result" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[160px]">点击“生成歌曲”后展示结果...</pre>
+                                </div>
+                                <div id="song_action_links" class="flex gap-3 flex-wrap mt-4"></div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-4 mb-4">
+                                    <div>
+                                        <h4 class="text-lg font-semibold text-white">最新歌曲预览</h4>
+                                        <div id="song_current_meta" class="text-sm text-slate-400 mt-1">当前未选择历史歌曲</div>
+                                    </div>
+                                    <audio id="song_player" controls class="w-full max-w-md"></audio>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <h4 class="text-lg font-semibold text-white">历史歌曲列表</h4>
+                                    <button id="btn_song_history_refresh" class="btn-glass text-xs"><i class="fa-solid fa-rotate-right"></i> 刷新</button>
+                                </div>
+                                <div id="song_history_list" class="space-y-2 max-h-[220px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">正在加载历史歌曲...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <div id="ws-model3d" class="tab-content space-y-6 max-w-6xl">
                         <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
                             <div class="glass-card p-6 bg-black/10">
@@ -720,6 +802,7 @@ Content-Type: application/json
                     { id: 'expression', icon: 'fa-face-smile-wink', title: '表情生成', desc: '生成符合当前对话语境的面部微表情与肌肉运动。', action: '模块规划中', color: 'slate' },
                     { id: 'space', icon: 'fa-cubes', title: '空间生成', desc: '构建虚拟人所在的 3D 物理与声学环境空间。', action: '进入模块', color: 'cyan' },
                     { id: 'audio_gen', icon: 'fa-music', title: '音频生成', desc: '生成符合场景需求的环境音效或背景音乐序列。', action: '进入模块', color: 'fuchsia' },
+                    { id: 'song_gen', icon: 'fa-compact-disc', title: '歌曲生成', desc: '输入 tags 与歌词，调用局域网 ComfyUI 工作流生成歌曲音频并保存历史。', action: '进入模块', color: 'fuchsia' },
                     { id: 'model3d', icon: 'fa-cube', title: '3D模型生成', desc: '基于单张参考图生成 GLB 模型，支持本地预览、下载与历史记录。', action: '进入模块', color: 'cyan' },
                     { id: 'video_gen', icon: 'fa-film', title: '视频生成', desc: '多通道视音频流的同步生成、渲染与视频流下发。', action: '模块规划中', color: 'slate' }
                 ]
@@ -755,13 +838,14 @@ Content-Type: application/json
             }
         };
 
-        // === 2. UI 切换逻辑 ===
-        let authToken = localStorage.getItem("auth_token") || "";
-        let currentAudioTaskId = "";
+         // === 2. UI 切换逻辑 ===
+         let authToken = localStorage.getItem("auth_token") || "";
+         let currentAudioTaskId = "";
+         let currentSongTaskId = "";
 
-        function showToast(msg) {
-            const toast = document.getElementById('toast');
-            document.getElementById('toast-msg').textContent = msg;
+         function showToast(msg) {
+             const toast = document.getElementById('toast');
+             document.getElementById('toast-msg').textContent = msg;
             toast.style.display = 'flex';
             toast.style.animation = 'slideUp 0.3s ease-out forwards';
             setTimeout(() => {
@@ -864,7 +948,7 @@ Content-Type: application/json
                 };
                 
                 const cssClass = colorMap[card.color] || colorMap['slate'];
-                const interactiveVirtualCards = ['space', 'audio_gen', 'model3d'];
+                const interactiveVirtualCards = ['space', 'audio_gen', 'song_gen', 'model3d'];
                 const isInteractive = (key === 'voice') || (key === 'virtual' && interactiveVirtualCards.includes(card.id));
                 const clickAction = isInteractive
                     ? `openWorkspace('${card.id}')`
@@ -885,7 +969,7 @@ Content-Type: application/json
             });
         }
 
-        const virtualTabs = ['avatar', 'pose_gen', 'lips', 'expression', 'space', 'audio_gen', 'model3d', 'video_gen'];
+        const virtualTabs = ['avatar', 'pose_gen', 'lips', 'expression', 'space', 'audio_gen', 'song_gen', 'model3d', 'video_gen'];
 
         const workspaceConfigs = {
             tts: {
@@ -933,6 +1017,11 @@ Content-Type: application/json
                 badge: '音频生成接口展示',
                 tabs: virtualTabs
             },
+            song_gen: {
+                title: '虚拟人与空间 Studio',
+                badge: '歌曲生成（ComfyUI）',
+                tabs: virtualTabs
+            },
             model3d: {
                 title: '虚拟人与空间 Studio',
                 badge: '3D模型生成接口展示',
@@ -960,16 +1049,16 @@ Content-Type: application/json
             const tabsWrap = document.getElementById('workspace-tabs');
 
             if (titleEl) titleEl.textContent = config.title;
-            if (badgeEl) {
-                badgeEl.textContent = config.badge;
-                badgeEl.className = 'px-2 py-0.5 rounded text-[10px] font-mono border ' + (
-                    tabId === 'space' ? workspaceBadgeClassMap.space :
-                    tabId === 'audio_gen' ? workspaceBadgeClassMap.audio :
-                    tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
-                    virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
-                    workspaceBadgeClassMap.voice
-                );
-            }
+                if (badgeEl) {
+                    badgeEl.textContent = config.badge;
+                    badgeEl.className = 'px-2 py-0.5 rounded text-[10px] font-mono border ' + (
+                        tabId === 'space' ? workspaceBadgeClassMap.space :
+                        (tabId === 'audio_gen' || tabId === 'song_gen') ? workspaceBadgeClassMap.audio :
+                        tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
+                        virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
+                        workspaceBadgeClassMap.voice
+                    );
+                }
 
             if (tabsWrap) {
                 tabsWrap.querySelectorAll('[data-tab]').forEach(btn => {
@@ -988,6 +1077,9 @@ Content-Type: application/json
             }
             if (tabId === 'audio_gen') {
                 setTimeout(() => loadAudioHistory().catch(err => console.warn('loadAudioHistory@openWorkspace failed', err)), 0);
+            }
+            if (tabId === 'song_gen') {
+                setTimeout(() => loadSongHistory().catch(err => console.warn('loadSongHistory@openWorkspace failed', err)), 0);
             }
             if (tabId === 'model3d') {
                 setTimeout(() => loadModel3dHistory().catch(err => console.warn('loadModel3dHistory@openWorkspace failed', err)), 0);
@@ -1022,6 +1114,7 @@ Content-Type: application/json
             if (tabId === 'tts') fetchSpeakers();
             if (tabId === 'space') loadSceneHistory().catch(() => {});
             if (tabId === 'audio_gen') loadAudioHistory().catch(() => {});
+            if (tabId === 'song_gen') loadSongHistory().catch(() => {});
             if (tabId === 'model3d') loadModel3dHistory().catch(() => {});
 
             requestAnimationFrame(() => {
@@ -1184,6 +1277,23 @@ Content-Type: application/json
                 scene_name: slugifySceneName(document.getElementById('audio_scene_name')?.value, 'music_scene'),
                 music_duration: Number(document.getElementById('audio_duration')?.value || 30)
             };
+        }
+
+        function buildSongPayload() {
+            const tags = document.getElementById('song_tags')?.value.trim() || '';
+            const lyrics = document.getElementById('song_lyrics')?.value.trim() || '';
+            const songName = document.getElementById('song_name')?.value.trim() || '';
+            const durationSeconds = Number(document.getElementById('song_duration')?.value || 0);
+            const seedRaw = (document.getElementById('song_seed')?.value || '').trim();
+
+            const payload = { tags, lyrics };
+            if (songName) payload.song_name = songName;
+            if (!Number.isNaN(durationSeconds) && durationSeconds > 0) payload.duration_seconds = durationSeconds;
+            if (seedRaw) {
+                const seed = Number(seedRaw);
+                if (!Number.isNaN(seed)) payload.seed = seed;
+            }
+            return payload;
         }
 
         function getModel3dPreset(quality) {
@@ -1419,6 +1529,90 @@ Content-Type: application/json
             }
         }
 
+        function updateSongCurrentMeta(task) {
+            const metaEl = document.getElementById('song_current_meta');
+            if (!metaEl) return;
+            if (!task) {
+                metaEl.textContent = '当前未选择历史歌曲';
+                return;
+            }
+            metaEl.textContent = `${task.song_name || task.scene_name || 'unnamed_song'} · task_id: ${task.task_id || '-'}`;
+        }
+
+        function highlightSongHistoryItem(taskId) {
+            currentSongTaskId = taskId || '';
+            document.querySelectorAll('#song_history_list [data-song-task-id]').forEach(el => {
+                const active = el.getAttribute('data-song-task-id') === currentSongTaskId;
+                el.classList.toggle('ring-2', active);
+                el.classList.toggle('ring-fuchsia-400', active);
+                el.classList.toggle('bg-fuchsia-500/10', active);
+                el.classList.toggle('border-fuchsia-400/40', active);
+            });
+        }
+
+        async function selectSongTask(task, autoPlay = false) {
+            if (!task) return;
+            const player = document.getElementById('song_player');
+            const files = task.local_files || task.output_files || {};
+            const mainAudio = files.song || files.audio || null;
+            const songUrl = withAuthToken(mainAudio?.download_url || '');
+            highlightSongHistoryItem(task.task_id || '');
+            updateSongCurrentMeta(task);
+            renderTaskStatus('song_result', { source: 'history' }, task);
+            if (player && songUrl) {
+                player.src = songUrl;
+                if (autoPlay) {
+                    await player.play().catch(() => {});
+                }
+            }
+        }
+
+        function renderSongActions(task) {
+            const wrap = document.getElementById('song_action_links');
+            const player = document.getElementById('song_player');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const files = task.local_files || task.output_files || {};
+            const mainAudio = files.song || files.audio || null;
+            const songUrl = withAuthToken(mainAudio?.download_url || '');
+            const metadataUrl = withAuthToken(files.metadata?.download_url || '');
+            highlightSongHistoryItem(task.task_id || '');
+            updateSongCurrentMeta(task);
+
+            if (songUrl) {
+                const playBtn = createActionButton('播放 song', 'play', 'dream');
+                playBtn.onclick = async () => {
+                    await withButtonBusy(playBtn, '播放中...', '已切换', async () => {
+                        if (player) {
+                            player.src = songUrl;
+                            await player.play().catch(() => {});
+                        }
+                    });
+                };
+                wrap.appendChild(playBtn);
+
+                const dlBtn = createActionButton('下载 song', 'download');
+                dlBtn.onclick = async () => {
+                    await withButtonBusy(dlBtn, '下载中...', '已下载', async () => {
+                        forceDownload(songUrl, mainAudio?.filename || '');
+                    });
+                };
+                wrap.appendChild(dlBtn);
+
+                if (player) player.src = songUrl;
+            }
+
+            if (metadataUrl) {
+                const metaBtn = createActionButton('下载 metadata', 'file-code');
+                metaBtn.onclick = async () => {
+                    await withButtonBusy(metaBtn, '下载中...', '已下载', async () => {
+                        forceDownload(metadataUrl, files.metadata?.filename || 'metadata.json');
+                    });
+                };
+                wrap.appendChild(metaBtn);
+            }
+        }
+
         function renderTaskStatus(resultId, payload, task) {
             const outputFiles = task.output_files || {};
             const localFiles = task.local_files || {};
@@ -1451,6 +1645,11 @@ Content-Type: application/json
             if (resultId === 'audio_result' && task.status === 'completed') {
                 renderAudioActions(task);
                 loadAudioHistory();
+            }
+
+            if (resultId === 'song_result' && task.status === 'completed') {
+                renderSongActions(task);
+                loadSongHistory();
             }
 
             if (resultId === 'model3d_result' && (task.status === 'completed' || task.status === 'succeeded')) {
@@ -1506,6 +1705,27 @@ Content-Type: application/json
                     stopTaskPolling(resultId);
                     document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
                     showToast('任务状态查询失败');
+                }
+            };
+            await poll();
+            const timer = setInterval(poll, 2500);
+            taskPollers.set(resultId, timer);
+        }
+
+        async function startSongPolling(taskId, resultId, payload) {
+            stopTaskPolling(resultId);
+            const poll = async () => {
+                try {
+                    const task = await fetchJsonWithTextFallback(`/proxy/songs/${taskId}`, { headers: getAuthHeaders() });
+                    renderTaskStatus(resultId, payload, task);
+                    if (['completed', 'failed'].includes(String(task.status || '').toLowerCase())) {
+                        stopTaskPolling(resultId);
+                        showToast(String(task.status || '').toLowerCase() === 'completed' ? '歌曲已生成，文件已由后端下载' : '歌曲生成失败');
+                    }
+                } catch (error) {
+                    stopTaskPolling(resultId);
+                    document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
+                    showToast('歌曲状态查询失败');
                 }
             };
             await poll();
@@ -1664,6 +1884,51 @@ Content-Type: application/json
             }
         }
 
+        async function loadSongHistory() {
+            const listEl = document.getElementById('song_history_list');
+            if (!listEl) return;
+            listEl.innerHTML = '<div class="text-slate-500">正在加载历史歌曲...</div>';
+            try {
+                const data = await fetchJsonWithTextFallback(`/proxy/songs?limit=50&offset=0`, { headers: getAuthHeaders() });
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (!items.length) {
+                    listEl.innerHTML = '<div class="text-slate-500">暂无历史歌曲</div>';
+                    return;
+                }
+                listEl.innerHTML = '';
+                items.forEach((task, index) => {
+                    const item = document.createElement('button');
+                    item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.setAttribute('data-song-task-id', task.task_id || '');
+
+                    const files = task.local_files || task.output_files || {};
+                    const mainAudio = files.song || files.audio || null;
+                    const playable = !!(mainAudio && mainAudio.download_url);
+                    const status = String(task.status || '').toLowerCase();
+                    const statusHint = status === 'completed'
+                        ? (playable ? '可立即播放' : '等待本地下载完成')
+                        : (status || 'queued');
+
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.song_name || task.scene_name || 'unnamed_song'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id || ''}</div><div class="text-[11px] ${playable ? 'text-emerald-300' : 'text-slate-400'} mt-1">${statusHint}</div>`;
+                    item.onclick = async () => {
+                        if (!task.task_id) return;
+                        try {
+                            const detail = await fetchJsonWithTextFallback(`/proxy/songs/${task.task_id}`, { headers: getAuthHeaders() });
+                            await selectSongTask(detail, false);
+                        } catch (error) {
+                            showToast(`加载歌曲详情失败：${error.message}`);
+                        }
+                    };
+                    listEl.appendChild(item);
+                });
+                if (items.length) {
+                    highlightSongHistoryItem(currentSongTaskId || items[0].task_id || '');
+                }
+            } catch (error) {
+                listEl.innerHTML = `<div class="text-rose-300">历史歌曲加载失败：${error.message}</div>`;
+            }
+        }
+
         function renderModel3dActions(task) {
             const wrap = document.getElementById('model3d_action_links');
             if (!wrap) return;
@@ -1799,6 +2064,9 @@ Content-Type: application/json
             const btnAudioMock = document.getElementById('btn_audio_mock');
             const btnAudioDoc = document.getElementById('btn_audio_doc');
             const btnAudioHistoryRefresh = document.getElementById('btn_audio_history_refresh');
+            const btnSongGenerate = document.getElementById('btn_song_generate');
+            const btnSongDoc = document.getElementById('btn_song_doc');
+            const btnSongHistoryRefresh = document.getElementById('btn_song_history_refresh');
             const btnViewerReset = document.getElementById('btn_viewer_reset');
             const btnViewerSpin = document.getElementById('btn_viewer_spin');
             const btnModel3dGenerate = document.getElementById('btn_model3d_generate');
@@ -1912,6 +2180,41 @@ Content-Type: application/json
                 };
             }
 
+            if (btnSongGenerate) {
+                btnSongGenerate.onclick = async () => {
+                    const payload = buildSongPayload();
+                    if (!payload.tags) return showToast('请先输入 tags');
+                    if (!payload.lyrics) return showToast('请先输入歌词');
+                    updateApiPreview('song_api_preview', '/proxy/generate_song', payload);
+                    document.getElementById('song_result').textContent = '正在提交任务...';
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_song`, {
+                            method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                        });
+                        document.getElementById('song_result').textContent = JSON.stringify(data, null, 2);
+                        showToast(`歌曲任务已提交：${data.task_id}`);
+                        if (data.task_id) startSongPolling(data.task_id, 'song_result', payload);
+                    } catch (error) {
+                        document.getElementById('song_result').textContent = `提交失败：${error.message}`;
+                        showToast(`歌曲生成失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnSongDoc) {
+                btnSongDoc.onclick = () => {
+                    updateApiPreview('song_api_preview', '/proxy/generate_song', buildSongPayload());
+                    showToast('已更新歌曲生成真实接口示例');
+                };
+            }
+
+            if (btnSongHistoryRefresh) {
+                btnSongHistoryRefresh.onclick = async () => {
+                    await loadSongHistory();
+                    showToast('历史歌曲已刷新');
+                };
+            }
+
             if (btnModel3dGenerate) {
                 btnModel3dGenerate.onclick = async () => {
                     const file = document.getElementById('model3d_image')?.files?.[0];
@@ -1998,6 +2301,7 @@ Content-Type: application/json
             if (hasToken) {
                 loadSceneHistory().catch(() => {});
                 loadAudioHistory().catch(() => {});
+                loadSongHistory().catch(() => {});
                 loadModel3dHistory().catch(() => {});
             }
         }

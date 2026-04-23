@@ -1,0 +1,97 @@
+{
+  "2": {
+    "inputs": {
+      "filename_prefix": "audio/ComfyUI",
+      "audioUI": "/api/view?filename=ComfyUI_00006_.flac&type=output&subfolder=audio&rand=0.7252456174800002",
+      "audio": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "SaveAudio",
+    "_meta": {
+      "title": "保存音频"
+    }
+  },
+  "7": {
+    "inputs": {
+      "lyrics": "[Verse]\n道可道非常道 名可名非常名\n无名天地之始 有名万物之灵\n无欲观其妙 有欲观其徼\n玄之又玄 众妙之门\n\n[Prechorus]\n上善若水不争 柔能克刚永恒\n致虚守静笃诚 万物复归其根\n\n[Chorus]\n天地不仁 以万物为刍狗\n圣人无言 行不言之教\n道法自然 心归一处清宁\n大道无形 伴我一生\n\n[Verse]\n知人者智 自知者更明\n胜人者力 自胜者刚强\n知足者富 心安即是归处\n清静无为 天下自正\n\n[Chorus]\n天地不仁 以万物为刍狗\n圣人无言 行不言之教\n道法自然 心归一处清宁\n大道无形 伴我一生\n\n[Outro]\n道生一 一生二 二生三 三生万物\n人法地 地法天 天法道 道法自然\n",
+      "tags": "zen, lazy, chill, relaxed, piano, finger snap, soft, healing, peaceful, gentle vocal, meditation, calm, light beat",
+      "duration_seconds": 150,
+      "seed": 514261793281029,
+      "temperature": 0.9,
+      "top_k": 50,
+      "cfg_scale": 1.5,
+      "model": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "HeartMuLaMusicGenerator",
+    "_meta": {
+      "title": "HeartMuLa Music Generator"
+    }
+  },
+  "8": {
+    "inputs": {
+      "base_path": "HeartMuLa",
+      "model_version": "HeartMuLa-oss-3B",
+      "torch_compile": false,
+      "compile_backend": "inductor",
+      "compile_mode": "default",
+      "📁 Select Base Path": null
+    },
+    "class_type": "HeartMuLaLoader",
+    "_meta": {
+      "title": "HeartMuLa Loader"
+    }
+  },
+  "9": {
+    "inputs": {
+      "base_path": "HeartMuLa",
+      "codec_version": "HeartCodec-oss-20260123",
+      "📁 Select Base Path": null
+    },
+    "class_type": "HeartMuLaCodecLoader",
+    "_meta": {
+      "title": "HeartMuLa Codec Loader"
+    }
+  },
+  "10": {
+    "inputs": {
+      "base_path": "/home/bd5090/HCS/ComfyUI/models/HeartMuLa",
+      "codec_version": "HeartCodec-oss",
+      "📁 Select Base Path": null
+    },
+    "class_type": "HeartMuLaCodecLoader",
+    "_meta": {
+      "title": "HeartMuLa Codec Loader"
+    }
+  },
+  "11": {
+    "inputs": {
+      "tokens": [
+        "7",
+        0
+      ],
+      "codec": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "HeartMuLaAudioDecoder",
+    "_meta": {
+      "title": "HeartMuLa Audio Decoder"
+    }
+  },
+  "12": {
+    "inputs": {
+      "base_path": "HeartMuLa",
+      "📁 Select Base Path": null
+    },
+    "class_type": "HeartMuLaTranscriptionLoader",
+    "_meta": {
+      "title": "HeartMuLa Transcription Loader"
+    }
+  }
+}
