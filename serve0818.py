@@ -36,6 +36,9 @@ import logging
 import subprocess
 import struct
 import mimetypes
+import hmac
+import hashlib
+import sqlite3
 from urllib.parse import urlparse, unquote
 from typing import Optional, Dict, Any, Iterator, Tuple, List
 from fastapi import WebSocket, WebSocketDisconnect
@@ -115,6 +118,12 @@ DIFY_API_KEY = os.getenv("DIFY_API_KEY", DIFY_KEY)
 DIFY_USER_ID = os.getenv("DIFY_USER_ID", "web-user-1")
 # 在某些测试环境下需要忽略 SSL 校验，可设置为 1
 DIFY_INSECURE = os.getenv("DIFY_INSECURE", "0") == "1"
+
+# 鉴权参数
+AUTH_DB_PATH = os.getenv("AUTH_DB_PATH", os.path.abspath("data/auth/users.db"))
+AUTH_TOKEN_TTL = int(os.getenv("AUTH_TOKEN_TTL", "86400"))
+TOKEN_SIGNING_KEY = os.getenv("TOKEN_SIGNING_KEY", "change-me-in-production")
+PWD_HASH_ITERATIONS = int(os.getenv("PWD_HASH_ITERATIONS", "200000"))
 
 def _dify_join_url(base: str, *parts: str) -> str:
     """
@@ -388,32 +397,287 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # --- 生产级基础鉴权配置 ---
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
-# 模拟数据库存放 Token，生产环境建议用 Redis
-ACTIVE_TOKENS = set() 
+AUTH_DB_LOCK = threading.RLock()
+os.makedirs(os.path.dirname(AUTH_DB_PATH), exist_ok=True)
 
-# 简单的账号密码配置（后续可移入环境变量或数据库）
-ADMIN_USER = os.getenv("ADMIN_USER", "admin")
-ADMIN_PWD = os.getenv("ADMIN_PWD", "123456")
 
 class LoginRequest(BaseModel):
     username: str
     password: str
 
+
+class CreateUserRequest(BaseModel):
+    username: str
+    password: str
+    role: str = "user"
+    is_active: bool = True
+
+
+class UpdateUserRequest(BaseModel):
+    role: Optional[str] = None
+    password: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+def _auth_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(AUTH_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _password_hash(password: str, salt: Optional[bytes] = None) -> str:
+    salt = salt or os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PWD_HASH_ITERATIONS)
+    return "pbkdf2_sha256${}${}${}".format(
+        PWD_HASH_ITERATIONS,
+        base64.urlsafe_b64encode(salt).decode("ascii"),
+        base64.urlsafe_b64encode(digest).decode("ascii"),
+    )
+
+
+def _password_verify(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, iter_s, salt_b64, hash_b64 = stored_hash.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        salt = base64.urlsafe_b64decode(salt_b64.encode("ascii"))
+        expected = base64.urlsafe_b64decode(hash_b64.encode("ascii"))
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(iter_s))
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def _token_b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _token_unb64(data: str) -> bytes:
+    padding = "=" * ((4 - len(data) % 4) % 4)
+    return base64.urlsafe_b64decode((data + padding).encode("ascii"))
+
+
+def _public_user(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "is_active": bool(row["is_active"]),
+    }
+
+
+def _get_user_by_username(username: str) -> Optional[sqlite3.Row]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                "SELECT id, username, password_hash, role, is_active FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _get_user_by_id(user_id: int) -> Optional[sqlite3.Row]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                "SELECT id, username, password_hash, role, is_active FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _list_users() -> List[Dict[str, Any]]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT id, username, role, is_active, created_at, updated_at, last_login_at
+                FROM users
+                ORDER BY id ASC
+                """
+            ).fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "username": row["username"],
+                    "role": row["role"],
+                    "is_active": bool(row["is_active"]),
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
+                    "last_login_at": row["last_login_at"],
+                }
+                for row in rows
+            ]
+        finally:
+            conn.close()
+
+
+def _create_user(username: str, password: str, role: str = "user", is_active: bool = True) -> int:
+    now = int(time.time())
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO users (username, password_hash, role, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (username, _password_hash(password), role, 1 if is_active else 0, now, now),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def _update_user(user_id: int, *, role: Optional[str] = None, password: Optional[str] = None, is_active: Optional[bool] = None):
+    updates = []
+    params: List[Any] = []
+    if role is not None:
+        updates.append("role = ?")
+        params.append(role)
+    if password is not None:
+        updates.append("password_hash = ?")
+        params.append(_password_hash(password))
+    if is_active is not None:
+        updates.append("is_active = ?")
+        params.append(1 if is_active else 0)
+    if not updates:
+        return
+    updates.append("updated_at = ?")
+    params.append(int(time.time()))
+    params.append(user_id)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _init_auth_db():
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK(role IN ('admin', 'user')),
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    last_login_at INTEGER
+                )
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _ensure_seed_admin():
+    admin_user = os.getenv("ADMIN_USER", "admin").strip() or "admin"
+    admin_pwd = os.getenv("ADMIN_PWD", "123456")
+    if _get_user_by_username(admin_user):
+        return
+    _create_user(admin_user, admin_pwd, role="admin", is_active=True)
+    logger.warning("[auth] seeded default admin user '%s'; change ADMIN_PWD in production", admin_user)
+
+
+def _issue_access_token(user_row: sqlite3.Row) -> str:
+    payload = {
+        "uid": user_row["id"],
+        "usr": user_row["username"],
+        "role": user_row["role"],
+        "exp": int(time.time()) + AUTH_TOKEN_TTL,
+    }
+    body = _token_b64(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    signature = hmac.new(TOKEN_SIGNING_KEY.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+    return f"{body}.{_token_b64(signature)}"
+
+
+def _decode_access_token(token: str) -> Dict[str, Any]:
+    try:
+        body, signature = token.split(".", 1)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="无效的 Token")
+    expected = _token_b64(hmac.new(TOKEN_SIGNING_KEY.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest())
+    if not hmac.compare_digest(signature, expected):
+        raise HTTPException(status_code=401, detail="无效的 Token")
+    try:
+        payload = json.loads(_token_unb64(body).decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=401, detail="无效的 Token")
+    if int(payload.get("exp") or 0) <= int(time.time()):
+        raise HTTPException(status_code=401, detail="Token 已过期")
+    return payload
+
+
+def _touch_last_login(user_id: int):
+    now = int(time.time())
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?", (now, now, user_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+
 @app.post("/login")
 def login_endpoint(req: LoginRequest):
-    """真实的登录接口，签发 Token"""
-    if req.username == ADMIN_USER and req.password == ADMIN_PWD:
-        # 生成一个 32 位的安全 Token
-        token = secrets.token_hex(16)
-        ACTIVE_TOKENS.add(token)
-        return {"code": 200, "token": token, "msg": "登录成功"}
-    raise HTTPException(status_code=401, detail="账号或密码错误")
+    username = (req.username or "").strip()
+    password = req.password or ""
+    if not username or not password:
+        raise HTTPException(status_code=400, detail="账号或密码不能为空")
+    user = _get_user_by_username(username)
+    if not user or not _password_verify(password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="账号或密码错误")
+    if not user["is_active"]:
+        raise HTTPException(status_code=403, detail="用户已被禁用")
+    _touch_last_login(int(user["id"]))
+    token = _issue_access_token(user)
+    return {"code": 200, "token": token, "user": _public_user(user), "msg": "登录成功"}
 
-async def verify_token(token: str = Depends(oauth2_scheme)):
-    """依赖注入：用于保护其他路由"""
-    if token not in ACTIVE_TOKENS:
-        raise HTTPException(status_code=401, detail="无效或过期的 Token")
-    return token
+
+def _load_current_user_from_token(token: str) -> Dict[str, Any]:
+    payload = _decode_access_token(token)
+    user = _get_user_by_id(int(payload.get("uid") or 0))
+    if not user:
+        raise HTTPException(status_code=401, detail="用户不存在")
+    if not user["is_active"]:
+        raise HTTPException(status_code=403, detail="用户已被禁用")
+    if user["username"] != payload.get("usr") or user["role"] != payload.get("role"):
+        raise HTTPException(status_code=401, detail="Token 已失效")
+    return _public_user(user)
+
+
+async def get_current_user(token: str = Depends(oauth2_scheme)):
+    return _load_current_user_from_token(token)
+
+
+@app.get("/auth/me")
+def auth_me(current_user: Dict[str, Any] = Depends(get_current_user)):
+    return current_user
+
+
+async def verify_token(current_user: Dict[str, Any] = Depends(get_current_user)):
+    return current_user
+
+
+async def require_admin(current_user: Dict[str, Any] = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return current_user
 
 
 async def verify_token_flexible(
@@ -426,9 +690,50 @@ async def verify_token_flexible(
         if len(parts) == 2 and parts[0].lower() == "bearer":
             bearer = parts[1].strip()
     final_token = token or bearer
-    if not final_token or final_token not in ACTIVE_TOKENS:
-        raise HTTPException(status_code=401, detail="无效或过期的 Token")
-    return final_token
+    if not final_token:
+        raise HTTPException(status_code=401, detail="缺少 Token")
+    return _load_current_user_from_token(final_token)
+
+
+@app.get("/admin/users")
+def admin_list_users(_: Dict[str, Any] = Depends(require_admin)):
+    return {"items": _list_users()}
+
+
+@app.post("/admin/users")
+def admin_create_user(req: CreateUserRequest, _: Dict[str, Any] = Depends(require_admin)):
+    username = (req.username or "").strip()
+    password = req.password or ""
+    role = (req.role or "user").strip().lower()
+    if not username or not password:
+        raise HTTPException(status_code=400, detail="账号或密码不能为空")
+    if role not in {"admin", "user"}:
+        raise HTTPException(status_code=400, detail="role 仅支持 admin 或 user")
+    if _get_user_by_username(username):
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    user_id = _create_user(username, password, role=role, is_active=req.is_active)
+    user = _get_user_by_id(user_id)
+    return {"ok": True, "user": _public_user(user)}
+
+
+@app.put("/admin/users/{user_id}")
+def admin_update_user(user_id: int, req: UpdateUserRequest, current_user: Dict[str, Any] = Depends(require_admin)):
+    user = _get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    role = req.role.strip().lower() if req.role is not None else None
+    password = req.password if req.password is not None else None
+    if role is not None and role not in {"admin", "user"}:
+        raise HTTPException(status_code=400, detail="role 仅支持 admin 或 user")
+    if user["id"] == current_user["id"] and req.is_active is False:
+        raise HTTPException(status_code=400, detail="不能禁用当前登录管理员")
+    _update_user(user_id, role=role, password=password, is_active=req.is_active)
+    fresh = _get_user_by_id(user_id)
+    return {"ok": True, "user": _public_user(fresh)}
+
+
+_init_auth_db()
+_ensure_seed_admin()
 
 
 
@@ -2019,7 +2324,7 @@ def favicon_empty():
 
 # ================== 说话人管理 ==================
 @app.get("/speakers")
-def speakers_list():
+def speakers_list(_: Dict[str, Any] = Depends(verify_token)):
     items = []
     if os.path.isdir(SPEAKER_DIR):
         for sid in os.listdir(SPEAKER_DIR):
@@ -2045,7 +2350,7 @@ def speakers_list():
 
 
 @app.get("/speakers/{spk_id}")
-def speakers_get(spk_id: str):
+def speakers_get(spk_id: str, _: Dict[str, Any] = Depends(verify_token)):
     meta = load_json(spk_meta_path(spk_id), None)
     if not meta:
         raise HTTPException(status_code=404, detail="spk_id 不存在")
@@ -2057,7 +2362,7 @@ def speakers_get(spk_id: str):
 
 
 @app.put("/speakers/{spk_id}")
-def speakers_update_text(spk_id: str, payload: Dict[str, Any] = Body(...)):
+def speakers_update_text(spk_id: str, payload: Dict[str, Any] = Body(...), _: Dict[str, Any] = Depends(require_admin)):
     meta_p = spk_meta_path(spk_id)
     meta = load_json(meta_p, None)
     if not meta:
@@ -2077,7 +2382,7 @@ def speakers_update_text(spk_id: str, payload: Dict[str, Any] = Body(...)):
 
 # 新增：重命名说话人 ID，并可同时更新 prompt_text
 @app.put("/speakers/{spk_id}/rename")
-def speakers_rename(spk_id: str, payload: Dict[str, Any] = Body(...)):
+def speakers_rename(spk_id: str, payload: Dict[str, Any] = Body(...), _: Dict[str, Any] = Depends(require_admin)):
     """
     将已有的说话人 spk_id 更名为新的 spk_id，可同时更新 prompt_text。
 
@@ -2144,7 +2449,7 @@ def speakers_rename(spk_id: str, payload: Dict[str, Any] = Body(...)):
 
 
 @app.delete("/speakers/{spk_id}")
-def speakers_delete(spk_id: str):
+def speakers_delete(spk_id: str, _: Dict[str, Any] = Depends(require_admin)):
     d = spk_dir(spk_id)
     if not os.path.isdir(d):
         raise HTTPException(status_code=404, detail="spk_id 不存在")
@@ -2159,6 +2464,7 @@ async def speakers_register(
         audio: UploadFile = File(...),
         spk_id: Optional[str] = Form(None),
         prompt_text: Optional[str] = Form(None),
+        _: Dict[str, Any] = Depends(require_admin),
 ):
     """
     注册说话人：
@@ -2285,6 +2591,7 @@ async def clone_voice(
         request: Request,
         audio: UploadFile = File(...),
         text: str = Form(...),
+        _: Dict[str, Any] = Depends(verify_token),
 ):
     """
     同步合成：上传参考音频 + 文本 -> 返回 WAV 文件
@@ -2330,6 +2637,7 @@ async def clone_voice_stream(
         audio: UploadFile = File(...),
         text: str = Form(...),
         framed: int = Query(1, description="1=按句帧化输出; 0=原始连续PCM流（兼容）"),
+        _: Dict[str, Any] = Depends(verify_token),
 ):
     """
     兼容：上传参考音频的流式合成
@@ -2445,7 +2753,7 @@ async def clone_voice_stream(
 
 # ================== 合成：spk_id（非流式/流式） ==================
 @app.post("/synthesize")
-def tts_with_spkid(spk_id: str = Form(...), text: str = Form(...)):
+def tts_with_spkid(spk_id: str = Form(...), text: str = Form(...), _: Dict[str, Any] = Depends(verify_token)):
     """
     非流式：合成完整 WAV 后再返回
     """
@@ -2474,6 +2782,7 @@ def tts_with_spkid_stream(
         spk_id: str = Form(...),
         text: str = Form(...),
         framed: int = Query(1, description="1=按句帧化输出（默认）; 0=原始连续PCM流（兼容）"),
+        _: Dict[str, Any] = Depends(verify_token),
 ):
 # @app.post("/synthesize_stream")
 # def tts_with_spkid_stream(
@@ -2567,7 +2876,7 @@ def tts_with_spkid_stream(
 
 # ======== 新增：/chat/start 保存系统提示词 ========
 @app.post("/chat/start")
-def chat_start(user_id: str = Form(...), system_prompt: str = Form("")):
+def chat_start(user_id: str = Form(...), system_prompt: str = Form(""), _: Dict[str, Any] = Depends(verify_token)):
     s = _sess_get(user_id)
     s["system_prompt"] = system_prompt or ""
     # 不重置已有 conversation_id；如需重置可传 reset=1
@@ -2580,6 +2889,7 @@ def chat_ask_tts_stream(
         spk_id: str = Form(...),
         user_id: str = Form(...),
         user_text: str = Form(...),  # 这就是 FunASR 最终识别的这句
+        _: Dict[str, Any] = Depends(verify_token),
 ):
     """
     关键桥接接口：

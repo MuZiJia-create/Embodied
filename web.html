@@ -141,7 +141,8 @@
                 <div class="nav-item" onclick="switchModule('settings', this)"><i class="fa-solid fa-sliders w-5 text-center"></i> 平台设置 & API</div>
             </div>
             
-            <div class="mt-auto pt-4 border-t border-white/10 px-4">
+            <div class="mt-auto pt-4 border-t border-white/10 px-4 space-y-3">
+                <div id="current-user-label" class="text-xs text-slate-500 hidden"></div>
                 <div class="flex items-center gap-3 text-sm text-slate-400 cursor-pointer hover:text-white transition-colors" onclick="logout()">
                     <i class="fa-solid fa-arrow-right-from-bracket"></i> 退出账号
                 </div>
@@ -167,7 +168,7 @@
 
                 <div id="workspace-tabs" class="flex border-b border-white/5 px-6 pt-2 bg-black/20 overflow-x-auto whitespace-nowrap">
                     <button class="tab-btn active" data-tab="tts" onclick="switchWorkspaceTab('tts', this)"><i class="fa-solid fa-file-audio mr-2"></i>语音合成 (TTS)</button>
-                    <button class="tab-btn" data-tab="clone" onclick="switchWorkspaceTab('clone', this)"><i class="fa-solid fa-dna mr-2"></i>声纹克隆 (Clone)</button>
+                    <button id="admin-clone-tab" class="tab-btn" data-tab="clone" onclick="switchWorkspaceTab('clone', this)"><i class="fa-solid fa-dna mr-2"></i>声纹克隆 (Clone)</button>
                     <button class="tab-btn" data-tab="asr" onclick="switchWorkspaceTab('asr', this)"><i class="fa-solid fa-wave-square mr-2"></i>实时识别 (ASR)</button>
                     <button class="tab-btn hidden" data-tab="avatar" onclick="switchWorkspaceTab('avatar', this)"><i class="fa-solid fa-vr-cardboard mr-2"></i>虚拟人生成</button>
                     <button class="tab-btn hidden" data-tab="pose_gen" onclick="switchWorkspaceTab('pose_gen', this)"><i class="fa-solid fa-person-walking mr-2"></i>姿态生成</button>
@@ -178,6 +179,7 @@
                     <button class="tab-btn hidden" data-tab="song_gen" onclick="switchWorkspaceTab('song_gen', this)"><i class="fa-solid fa-compact-disc mr-2"></i>歌曲生成</button>
                     <button class="tab-btn hidden" data-tab="model3d" onclick="switchWorkspaceTab('model3d', this)"><i class="fa-solid fa-cube mr-2"></i>3D模型生成</button>
                     <button class="tab-btn hidden" data-tab="video_gen" onclick="switchWorkspaceTab('video_gen', this)"><i class="fa-solid fa-film mr-2"></i>视频生成</button>
+                    <button id="admin-users-tab" class="tab-btn hidden" data-tab="user_admin" onclick="switchWorkspaceTab('user_admin', this)"><i class="fa-solid fa-users-gear mr-2"></i>用户管理</button>
                 </div>
 
                 <div class="flex-1 p-8 overflow-y-auto">
@@ -774,6 +776,80 @@ Content-Type: application/json
                         </div>
                     </div>
 
+                    <div id="ws-user_admin" class="tab-content space-y-6 max-w-6xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                            <div class="glass-card p-6 bg-black/10 xl:col-span-1">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-400/20 flex items-center justify-center text-amber-300 text-xl"><i class="fa-solid fa-user-plus"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">创建用户</h3>
+                                        <p class="text-sm text-slate-400">为平台新增管理员或普通用户账号</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">用户名</label>
+                                        <input type="text" id="admin_new_username" class="dream-input" placeholder="例如：operator01" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">初始密码</label>
+                                        <input type="password" id="admin_new_password" class="dream-input" placeholder="输入初始密码" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">角色</label>
+                                        <select id="admin_new_role" class="dream-input">
+                                            <option value="user">普通用户</option>
+                                            <option value="admin">管理员</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">账号状态</label>
+                                        <select id="admin_new_active" class="dream-input">
+                                            <option value="1">启用</option>
+                                            <option value="0">禁用</option>
+                                        </select>
+                                    </div>
+                                    <button id="btn-admin-create-user" class="btn-dream w-full justify-center"><i class="fa-solid fa-user-check"></i> 创建用户</button>
+                                </div>
+                            </div>
+
+                            <div class="glass-card p-6 bg-black/10 xl:col-span-2">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">用户列表</h3>
+                                        <p class="text-sm text-slate-400">支持角色切换、密码重置和账号状态管理</p>
+                                    </div>
+                                    <button id="btn-admin-refresh-users" class="btn-glass text-sm"><i class="fa-solid fa-rotate-right"></i> 刷新列表</button>
+                                </div>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">搜索用户名</label>
+                                        <input type="text" id="admin_user_search" class="dream-input" placeholder="输入用户名关键词" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">角色筛选</label>
+                                        <select id="admin_role_filter" class="dream-input">
+                                            <option value="all">全部角色</option>
+                                            <option value="admin">仅管理员</option>
+                                            <option value="user">仅普通用户</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">状态筛选</label>
+                                        <select id="admin_status_filter" class="dream-input">
+                                            <option value="all">全部状态</option>
+                                            <option value="active">仅启用</option>
+                                            <option value="inactive">仅禁用</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div id="admin_user_list" class="space-y-3">
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">仅管理员可查看用户列表。</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
             </div>
 
@@ -833,15 +909,73 @@ Content-Type: application/json
                 title: "系统设置 & API", desc: "平台全局参数调优、服务配额控制与开发者密钥管理。", icon: "fa-sliders",
                 cards: [
                     { id: 'api_keys', icon: 'fa-key', title: 'API 密钥授权', desc: '生成并管理外部调用平台多模态能力的鉴权 Token。', action: '前往配置', color: 'slate' },
-                    { id: 'server_logs', icon: 'fa-server', title: 'GPU 算力监控', desc: '查看显存占用、推理队列积压情况与服务健康状态。', action: '监控面板', color: 'slate' }
+                    { id: 'server_logs', icon: 'fa-server', title: 'GPU 算力监控', desc: '查看显存占用、推理队列积压情况与服务健康状态。', action: '监控面板', color: 'slate' },
+                    { id: 'user_admin', icon: 'fa-users-gear', title: '用户管理', desc: '集中管理管理员与普通用户账号、角色和可用状态。', action: '进入模块', color: 'amber' }
                 ]
             }
         };
 
          // === 2. UI 切换逻辑 ===
          let authToken = localStorage.getItem("auth_token") || "";
+         let authUser = localStorage.getItem("auth_user") || "";
+         let authRole = localStorage.getItem("auth_role") || "";
          let currentAudioTaskId = "";
          let currentSongTaskId = "";
+         let adminUsersCache = [];
+
+        function isAdmin() {
+            return authRole === 'admin';
+        }
+
+        function setAuthState(token, user) {
+            authToken = token || "";
+            authUser = user?.username || "";
+            authRole = user?.role || "";
+
+            if (authToken) localStorage.setItem("auth_token", authToken);
+            else localStorage.removeItem("auth_token");
+
+            if (authUser) localStorage.setItem("auth_user", authUser);
+            else localStorage.removeItem("auth_user");
+
+            if (authRole) localStorage.setItem("auth_role", authRole);
+            else localStorage.removeItem("auth_role");
+
+            applyRoleUI();
+        }
+
+        function applyRoleUI() {
+            const cloneTab = document.getElementById('admin-clone-tab');
+            const userAdminTab = document.getElementById('admin-users-tab');
+            const uploadBtn = document.getElementById('btn_upload');
+            const userLabel = document.getElementById('current-user-label');
+
+            if (cloneTab) cloneTab.classList.toggle('hidden', !isAdmin());
+            if (userAdminTab) userAdminTab.classList.toggle('hidden', !isAdmin());
+            if (uploadBtn) uploadBtn.disabled = !isAdmin();
+            if (userLabel) {
+                if (authUser) {
+                    userLabel.classList.remove('hidden');
+                    userLabel.textContent = `${authUser} · ${isAdmin() ? '管理员' : '普通用户'}`;
+                } else {
+                    userLabel.classList.add('hidden');
+                    userLabel.textContent = '';
+                }
+            }
+        }
+
+        function enterApp() {
+            document.getElementById('login-view').style.display = 'none';
+            const app = document.getElementById('app-view');
+            app.classList.remove('hidden');
+            setTimeout(() => app.style.opacity = '1', 50);
+            applyRoleUI();
+            renderCards('voice');
+            loadSceneHistory().catch(() => {});
+            loadAudioHistory().catch(() => {});
+            loadSongHistory().catch(() => {});
+            loadModel3dHistory().catch(() => {});
+        }
 
          function showToast(msg) {
              const toast = document.getElementById('toast');
@@ -886,20 +1020,12 @@ Content-Type: application/json
                 const data = await res.json();
 
                 if (res.ok && data.code === 200) {
-                    authToken = data.token;
-                    localStorage.setItem("auth_token", authToken);
+                    setAuthState(data.token, data.user || {});
                     showToast('登录成功');
                     
                     document.getElementById('login-view').style.opacity = '0';
                     setTimeout(() => {
-                        document.getElementById('login-view').style.display = 'none';
-                        const app = document.getElementById('app-view');
-                        app.classList.remove('hidden');
-                        setTimeout(() => app.style.opacity = '1', 50);
-                        renderCards('voice');
-                        loadSceneHistory().catch(() => {});
-                        loadAudioHistory().catch(() => {});
-                        loadModel3dHistory().catch(() => {});
+                        enterApp();
                     }, 500);
                 } else {
                     showToast(data.detail || '验证失败');
@@ -912,8 +1038,7 @@ Content-Type: application/json
         }
 
         function logout() {
-            authToken = "";
-            localStorage.removeItem("auth_token");
+            setAuthState("", null);
             document.getElementById('app-view').style.opacity = '0';
             setTimeout(() => {
                 document.getElementById('app-view').classList.add('hidden');
@@ -939,17 +1064,23 @@ Content-Type: application/json
             const container = document.getElementById('cards-container');
             container.innerHTML = ''; 
 
-            data.cards.forEach(card => {
+            data.cards
+                .filter(card => card.id !== 'user_admin' || isAdmin())
+                .forEach(card => {
                 const colorMap = {
                     'indigo': 'text-indigo-400 hover:border-indigo-400/50',
                     'fuchsia': 'text-fuchsia-400 hover:border-fuchsia-400/50',
                     'cyan': 'text-cyan-400 hover:border-cyan-400/50',
+                    'amber': 'text-amber-400 hover:border-amber-400/50',
                     'slate': 'text-slate-400 cursor-not-allowed opacity-60 hover:shadow-none bg-black/20'
                 };
                 
                 const cssClass = colorMap[card.color] || colorMap['slate'];
                 const interactiveVirtualCards = ['space', 'audio_gen', 'song_gen', 'model3d'];
-                const isInteractive = (key === 'voice') || (key === 'virtual' && interactiveVirtualCards.includes(card.id));
+                const isInteractive =
+                    (key === 'voice') ||
+                    (key === 'virtual' && interactiveVirtualCards.includes(card.id)) ||
+                    (key === 'settings' && card.id === 'user_admin');
                 const clickAction = isInteractive
                     ? `openWorkspace('${card.id}')`
                     : `showToast('『${card.title}』模块算法底座尚在研发中，敬请期待。')`;
@@ -1031,6 +1162,11 @@ Content-Type: application/json
                 title: '虚拟人与空间 Studio',
                 badge: '模块规划中',
                 tabs: virtualTabs
+            },
+            user_admin: {
+                title: '系统管理 Console',
+                badge: '管理员用户管理',
+                tabs: ['user_admin']
             }
         };
 
@@ -1039,7 +1175,8 @@ Content-Type: application/json
             planning: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
             space: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
             audio: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30',
-            model3d: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+            model3d: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+            admin: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
         };
 
         function syncWorkspaceShell(tabId) {
@@ -1055,6 +1192,7 @@ Content-Type: application/json
                         tabId === 'space' ? workspaceBadgeClassMap.space :
                         (tabId === 'audio_gen' || tabId === 'song_gen') ? workspaceBadgeClassMap.audio :
                         tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
+                        tabId === 'user_admin' ? workspaceBadgeClassMap.admin :
                         virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
                         workspaceBadgeClassMap.voice
                     );
@@ -1083,6 +1221,9 @@ Content-Type: application/json
             }
             if (tabId === 'model3d') {
                 setTimeout(() => loadModel3dHistory().catch(err => console.warn('loadModel3dHistory@openWorkspace failed', err)), 0);
+            }
+            if (tabId === 'user_admin') {
+                setTimeout(() => loadAdminUsers().catch(err => console.warn('loadAdminUsers@openWorkspace failed', err)), 0);
             }
         }
 
@@ -1116,6 +1257,7 @@ Content-Type: application/json
             if (tabId === 'audio_gen') loadAudioHistory().catch(() => {});
             if (tabId === 'song_gen') loadSongHistory().catch(() => {});
             if (tabId === 'model3d') loadModel3dHistory().catch(() => {});
+            if (tabId === 'user_admin') loadAdminUsers().catch(() => {});
 
             requestAnimationFrame(() => {
                 if (tabId === 'space') resizeViewer(spaceViewer, document.getElementById('space_viewer'));
@@ -1141,8 +1283,265 @@ Content-Type: application/json
             return `${url}${sep}token=${encodeURIComponent(authToken)}`;
         };
 
+        function formatAdminTime(ts) {
+            if (!ts) return '未记录';
+            const d = new Date(ts * 1000);
+            if (Number.isNaN(d.getTime())) return '未记录';
+            const pad = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function normalizeAdminUsername(username) {
+            return String(username || '').trim();
+        }
+
+        function isValidAdminUsername(username) {
+            return /^[A-Za-z0-9_.-]{3,32}$/.test(username);
+        }
+
+        function isValidAdminPassword(password) {
+            return String(password || '').length >= 6;
+        }
+
+        function extractErrorMessage(payload) {
+            if (!payload) return '';
+            if (typeof payload === 'string') return payload;
+            if (typeof payload.detail === 'string') return payload.detail;
+            if (typeof payload.error === 'string') return payload.error;
+            if (Array.isArray(payload.detail)) {
+                return payload.detail
+                    .map(item => item?.msg || item?.message || '')
+                    .filter(Boolean)
+                    .join('；');
+            }
+            return '';
+        }
+
+        async function parseAdminResponse(resp) {
+            const text = await resp.text();
+            let data = null;
+            if (text) {
+                try {
+                    data = JSON.parse(text);
+                } catch {
+                    data = text;
+                }
+            }
+            return { ok: resp.ok, status: resp.status, data, message: extractErrorMessage(data) };
+        }
+
+        function adminErrorMessage(action, status, message) {
+            const msg = String(message || '').trim();
+            if (status === 401) return msg || `${action}失败：登录状态已失效，请重新登录`;
+            if (status === 403) {
+                if (msg.includes('不能禁用当前登录管理员')) return '不能禁用当前登录的管理员账号';
+                return msg || `${action}失败：你没有管理员权限`;
+            }
+            if (status === 404) return msg || `${action}失败：目标用户不存在或已被删除`;
+            if (status === 409) return msg || `${action}失败：用户名已存在`;
+            if (status === 422) return msg || `${action}失败：提交的数据格式不正确`;
+            if (status >= 500) return msg || `${action}失败：后端服务异常`;
+            return msg || `${action}失败，请稍后重试`;
+        }
+
+        function getAdminFilters() {
+            return {
+                search: normalizeAdminUsername(document.getElementById('admin_user_search')?.value).toLowerCase(),
+                role: document.getElementById('admin_role_filter')?.value || 'all',
+                status: document.getElementById('admin_status_filter')?.value || 'all'
+            };
+        }
+
+        function filterAdminUsers(items = []) {
+            const { search, role, status } = getAdminFilters();
+            return items.filter(user => {
+                const username = String(user.username || '').toLowerCase();
+                if (search && !username.includes(search)) return false;
+                if (role !== 'all' && user.role !== role) return false;
+                if (status === 'active' && !user.is_active) return false;
+                if (status === 'inactive' && user.is_active) return false;
+                return true;
+            });
+        }
+
+        function renderAdminUsers(items = []) {
+            const listEl = document.getElementById('admin_user_list');
+            if (!listEl) return;
+            if (!isAdmin()) {
+                listEl.innerHTML = '<div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">仅管理员可查看用户列表。</div>';
+                return;
+            }
+            const filteredItems = filterAdminUsers(items);
+            if (!items.length) {
+                listEl.innerHTML = '<div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">当前暂无用户数据。</div>';
+                return;
+            }
+            if (!filteredItems.length) {
+                listEl.innerHTML = '<div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">没有符合筛选条件的用户。</div>';
+                return;
+            }
+            listEl.innerHTML = filteredItems.map(user => `
+                <div class="rounded-2xl border border-white/10 bg-black/20 p-5 space-y-4">
+                    <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+                        <div>
+                            <div class="text-lg font-semibold text-white">${escapeHtml(user.username)}</div>
+                            <div class="mt-2 flex gap-2 flex-wrap">
+                                <span class="mini-chip">${user.role === 'admin' ? '管理员' : '普通用户'}</span>
+                                <span class="mini-chip">${user.is_active ? '已启用' : '已禁用'}</span>
+                                <span class="mini-chip">ID ${user.id}</span>
+                            </div>
+                        </div>
+                        <div class="text-sm text-slate-400 space-y-1">
+                            <div>创建时间：${formatAdminTime(user.created_at)}</div>
+                            <div>最近登录：${formatAdminTime(user.last_login_at)}</div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-4 gap-4 items-end">
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-2">角色</label>
+                            <select class="dream-input admin-role-select" data-user-id="${user.id}">
+                                <option value="user" ${user.role === 'user' ? 'selected' : ''}>普通用户</option>
+                                <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>管理员</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-2">账号状态</label>
+                            <select class="dream-input admin-active-select" data-user-id="${user.id}">
+                                <option value="1" ${user.is_active ? 'selected' : ''}>启用</option>
+                                <option value="0" ${!user.is_active ? 'selected' : ''}>禁用</option>
+                            </select>
+                        </div>
+                        <div class="xl:col-span-2">
+                            <label class="block text-sm text-slate-400 mb-2">重置密码</label>
+                            <div class="flex gap-3">
+                                <input type="password" class="dream-input admin-password-input" data-user-id="${user.id}" placeholder="留空表示不修改密码" />
+                                <button class="btn-glass admin-save-user whitespace-nowrap" data-user-id="${user.id}"><i class="fa-solid fa-floppy-disk"></i> 保存</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function loadAdminUsers() {
+            const listEl = document.getElementById('admin_user_list');
+            if (!listEl || !isAdmin()) return;
+            listEl.innerHTML = '<div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">正在加载用户列表...</div>';
+            try {
+                const resp = await fetch('/admin/users', { headers: getAuthHeaders() });
+                const parsed = await parseAdminResponse(resp);
+                if (!parsed.ok) {
+                    renderAdminUsers([]);
+                    throw new Error(adminErrorMessage('加载用户列表', parsed.status, parsed.message));
+                }
+                if (!parsed.data || !Array.isArray(parsed.data.items)) {
+                    renderAdminUsers([]);
+                    throw new Error('加载用户列表失败：后端返回的数据格式不正确');
+                }
+                adminUsersCache = parsed.data.items || [];
+                renderAdminUsers(adminUsersCache);
+            } catch (error) {
+                adminUsersCache = [];
+                renderAdminUsers([]);
+                if (error instanceof TypeError) {
+                    throw new Error('加载用户列表失败：无法连接到后端服务');
+                }
+                throw error;
+            }
+        }
+
+        async function createAdminUser() {
+            if (!isAdmin()) return showToast('只有管理员可以创建用户');
+            const username = normalizeAdminUsername(document.getElementById('admin_new_username')?.value);
+            const password = document.getElementById('admin_new_password')?.value || '';
+            const role = document.getElementById('admin_new_role')?.value || 'user';
+            const isActive = (document.getElementById('admin_new_active')?.value || '1') === '1';
+            if (!username) return showToast('请输入用户名');
+            if (!isValidAdminUsername(username)) return showToast('用户名需为 3-32 位，可包含字母、数字、点、下划线或短横线');
+            if (!password) return showToast('请输入初始密码');
+            if (!isValidAdminPassword(password)) return showToast('初始密码至少需要 6 位');
+            if (!['user', 'admin'].includes(role)) return showToast('用户角色不合法，请重新选择');
+            const btn = document.getElementById('btn-admin-create-user');
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 创建中...';
+            try {
+                const resp = await fetch('/admin/users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                    body: JSON.stringify({ username, password, role, is_active: isActive })
+                });
+                const parsed = await parseAdminResponse(resp);
+                if (!parsed.ok) throw new Error(adminErrorMessage('创建用户', parsed.status, parsed.message));
+                const createdUser = parsed.data?.user?.username || username;
+                showToast(`已创建用户：${createdUser}`);
+                document.getElementById('admin_new_username').value = '';
+                document.getElementById('admin_new_password').value = '';
+                document.getElementById('admin_new_role').value = 'user';
+                document.getElementById('admin_new_active').value = '1';
+                await loadAdminUsers();
+            } catch (err) {
+                if (err instanceof TypeError) {
+                    showToast('创建用户失败：无法连接到后端服务');
+                } else {
+                    showToast(err.message || '创建用户失败');
+                }
+            } finally {
+                if (btn) btn.innerHTML = '<i class="fa-solid fa-user-check"></i> 创建用户';
+            }
+        }
+
+        async function updateAdminUser(userId) {
+            if (!isAdmin()) return showToast('只有管理员可以更新用户');
+            const roleEl = document.querySelector(`.admin-role-select[data-user-id="${userId}"]`);
+            const activeEl = document.querySelector(`.admin-active-select[data-user-id="${userId}"]`);
+            const passwordEl = document.querySelector(`.admin-password-input[data-user-id="${userId}"]`);
+            const saveBtn = document.querySelector(`.admin-save-user[data-user-id="${userId}"]`);
+            if (!roleEl || !activeEl || !passwordEl || !saveBtn) return;
+            const userCard = saveBtn.closest('.rounded-2xl');
+            const username = userCard?.querySelector('.text-lg')?.textContent?.trim() || userId;
+            if (!['user', 'admin'].includes(roleEl.value)) return showToast('用户角色不合法，请重新选择');
+            if (passwordEl.value.trim() && !isValidAdminPassword(passwordEl.value.trim())) {
+                return showToast(`用户 ${username} 的新密码至少需要 6 位`);
+            }
+            const payload = {
+                role: roleEl.value,
+                is_active: activeEl.value === '1'
+            };
+            if (passwordEl.value.trim()) payload.password = passwordEl.value.trim();
+            saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 保存中...';
+            try {
+                const resp = await fetch(`/admin/users/${userId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                    body: JSON.stringify(payload)
+                });
+                const parsed = await parseAdminResponse(resp);
+                if (!parsed.ok) throw new Error(adminErrorMessage(`更新用户 ${username}`, parsed.status, parsed.message));
+                passwordEl.value = '';
+                showToast(`已更新用户：${parsed.data?.user?.username || username}`);
+                await loadAdminUsers();
+            } catch (err) {
+                if (err instanceof TypeError) {
+                    showToast(`更新用户 ${username} 失败：无法连接到后端服务`);
+                } else {
+                    showToast(err.message || `更新用户 ${username} 失败`);
+                }
+            } finally {
+                saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> 保存';
+            }
+        }
+
         // 【拉取声纹库】
         async function fetchSpeakers() {
+            if (!authToken) return;
             try {
                 const r = await fetch('/speakers', { headers: getAuthHeaders() });
                 const j = await r.json();
@@ -1163,6 +1562,7 @@ Content-Type: application/json
 
         // 【提取特征并注册 / Clone】
         document.getElementById('btn_upload').onclick = async () => {
+            if (!isAdmin()) return showToast('只有管理员可以注册声纹');
             const f = document.getElementById('reg_file').files[0];
             const spk = document.getElementById('reg_spk').value.trim();
             const ptxt = document.getElementById('reg_text').value.trim();
@@ -2289,6 +2689,45 @@ Content-Type: application/json
                 };
             }
 
+            const btnAdminCreateUser = document.getElementById('btn-admin-create-user');
+            const btnAdminRefreshUsers = document.getElementById('btn-admin-refresh-users');
+            const adminUserList = document.getElementById('admin_user_list');
+            const adminUserSearch = document.getElementById('admin_user_search');
+            const adminRoleFilter = document.getElementById('admin_role_filter');
+            const adminStatusFilter = document.getElementById('admin_status_filter');
+
+            if (btnAdminCreateUser) {
+                btnAdminCreateUser.onclick = async () => {
+                    await createAdminUser();
+                };
+            }
+
+            if (btnAdminRefreshUsers) {
+                btnAdminRefreshUsers.onclick = async () => {
+                    try {
+                        await loadAdminUsers();
+                        showToast('用户列表已刷新');
+                    } catch (error) {
+                        showToast(error.message || '用户列表刷新失败');
+                    }
+                };
+            }
+
+            if (adminUserList) {
+                adminUserList.addEventListener('click', async (event) => {
+                    const btn = event.target.closest('.admin-save-user');
+                    if (!btn) return;
+                    const userId = btn.dataset.userId;
+                    if (!userId) return;
+                    await updateAdminUser(userId);
+                });
+            }
+
+            const handleAdminFilterChange = () => renderAdminUsers(adminUsersCache);
+            if (adminUserSearch) adminUserSearch.addEventListener('input', handleAdminFilterChange);
+            if (adminRoleFilter) adminRoleFilter.addEventListener('change', handleAdminFilterChange);
+            if (adminStatusFilter) adminStatusFilter.addEventListener('change', handleAdminFilterChange);
+
             const model3dQuality = document.getElementById('model3d_quality');
             if (model3dQuality) {
                 model3dQuality.onchange = e => applyModel3dPreset(e.target.value);
@@ -2297,12 +2736,10 @@ Content-Type: application/json
 
             initSpaceViewer();
             initModel3dViewer();
+            applyRoleUI();
             const hasToken = !!localStorage.getItem('auth_token');
             if (hasToken) {
-                loadSceneHistory().catch(() => {});
-                loadAudioHistory().catch(() => {});
-                loadSongHistory().catch(() => {});
-                loadModel3dHistory().catch(() => {});
+                enterApp();
             }
         }
 
