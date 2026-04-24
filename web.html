@@ -179,6 +179,7 @@
                     <button class="tab-btn hidden" data-tab="song_gen" onclick="switchWorkspaceTab('song_gen', this)"><i class="fa-solid fa-compact-disc mr-2"></i>歌曲生成</button>
                     <button class="tab-btn hidden" data-tab="model3d" onclick="switchWorkspaceTab('model3d', this)"><i class="fa-solid fa-cube mr-2"></i>3D模型生成</button>
                     <button class="tab-btn hidden" data-tab="video_gen" onclick="switchWorkspaceTab('video_gen', this)"><i class="fa-solid fa-film mr-2"></i>视频生成</button>
+                    <button class="tab-btn hidden" data-tab="map_view" onclick="switchWorkspaceTab('map_view', this)"><i class="fa-solid fa-wave-square mr-2"></i>连续时间情绪识别</button>
                     <button id="admin-users-tab" class="tab-btn hidden" data-tab="user_admin" onclick="switchWorkspaceTab('user_admin', this)"><i class="fa-solid fa-users-gear mr-2"></i>用户管理</button>
                 </div>
 
@@ -850,6 +851,46 @@ Content-Type: application/json
                         </div>
                     </div>
 
+                    <div id="ws-map_view" class="tab-content space-y-6 max-w-6xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                            <div class="glass-card p-6 bg-black/10 xl:col-span-1">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-400/20 flex items-center justify-center text-rose-300 text-xl"><i class="fa-solid fa-wave-square"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">连续时间情绪识别</h3>
+                                        <p class="text-sm text-slate-400">上传视频并调用 CT-RNN 服务返回连续情绪时间线</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div class="relative border-2 border-dashed border-white/10 rounded-2xl p-8 text-center hover:border-rose-400/50 hover:bg-rose-400/5 cursor-pointer transition-all">
+                                        <input type="file" id="emotion_video_file" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" accept="video/*">
+                                        <div class="w-14 h-14 mx-auto rounded-full bg-white/5 flex items-center justify-center text-2xl text-rose-300 mb-4"><i class="fa-solid fa-file-video"></i></div>
+                                        <h3 class="text-lg font-medium mb-2" id="emotion_video_file_name">拖拽或选择待分析视频</h3>
+                                        <p class="text-sm text-slate-400">支持常见 MP4 / MOV / AVI 视频格式，服务端将提取音视频特征后返回时间序列结果</p>
+                                    </div>
+                                    <button id="btn_emotion_analyze" class="btn-dream w-full justify-center"><i class="fa-solid fa-brain"></i> 开始连续时间情绪识别</button>
+                                </div>
+                            </div>
+
+                            <div class="glass-card p-6 bg-black/10 xl:col-span-2">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">识别结果时间线</h3>
+                                        <p class="text-sm text-slate-400">展示时间戳对应的情绪值，便于后续接入情感地图和行为联动</p>
+                                    </div>
+                                </div>
+                                <div id="emotion_summary" class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400 mb-4">上传视频后将显示分析摘要。</div>
+                                <div id="emotion_timeline_list" class="space-y-2 max-h-[360px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">尚未开始分析。</div>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="text-sm text-slate-400 mb-2">原始返回 JSON</div>
+                                    <pre id="emotion_result_json" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[180px]">等待服务返回...</pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
             </div>
 
@@ -894,7 +935,7 @@ Content-Type: application/json
             emotion_map: {
                 title: "情感地图", desc: "可视化长期交互过程中沉淀的情感网络数据与情绪波动轨迹。", icon: "fa-map-location-dot",
                 cards: [
-                    { id: 'map_view', icon: 'fa-chart-network', title: '全局情感图谱', desc: '多维度立体展示情感交互的拓扑结构、触发条件与衰减趋势。', action: '查阅图谱', color: 'slate' },
+                    { id: 'map_view', icon: 'fa-wave-square', title: '连续时间情绪识别', desc: '上传视频并输出连续时间情绪时间线，为后续情感地图和交互反馈提供基础数据。', action: '进入模块', color: 'rose' },
                     { id: 'map_node', icon: 'fa-circle-nodes', title: '高频情感锚点', desc: '分析并提取对话中最易触发共鸣的语义节点。', action: '分析数据', color: 'slate' }
                 ]
             },
@@ -1072,6 +1113,7 @@ Content-Type: application/json
                     'fuchsia': 'text-fuchsia-400 hover:border-fuchsia-400/50',
                     'cyan': 'text-cyan-400 hover:border-cyan-400/50',
                     'amber': 'text-amber-400 hover:border-amber-400/50',
+                    'rose': 'text-rose-400 hover:border-rose-400/50',
                     'slate': 'text-slate-400 cursor-not-allowed opacity-60 hover:shadow-none bg-black/20'
                 };
                 
@@ -1080,6 +1122,7 @@ Content-Type: application/json
                 const isInteractive =
                     (key === 'voice') ||
                     (key === 'virtual' && interactiveVirtualCards.includes(card.id)) ||
+                    (key === 'emotion_map' && card.id === 'map_view') ||
                     (key === 'settings' && card.id === 'user_admin');
                 const clickAction = isInteractive
                     ? `openWorkspace('${card.id}')`
@@ -1163,6 +1206,11 @@ Content-Type: application/json
                 badge: '模块规划中',
                 tabs: virtualTabs
             },
+            map_view: {
+                title: '情感地图 Studio',
+                badge: '连续时间情绪识别',
+                tabs: ['map_view']
+            },
             user_admin: {
                 title: '系统管理 Console',
                 badge: '管理员用户管理',
@@ -1176,6 +1224,7 @@ Content-Type: application/json
             space: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
             audio: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30',
             model3d: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+            emotion: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
             admin: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
         };
 
@@ -1192,6 +1241,7 @@ Content-Type: application/json
                         tabId === 'space' ? workspaceBadgeClassMap.space :
                         (tabId === 'audio_gen' || tabId === 'song_gen') ? workspaceBadgeClassMap.audio :
                         tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
+                        tabId === 'map_view' ? workspaceBadgeClassMap.emotion :
                         tabId === 'user_admin' ? workspaceBadgeClassMap.admin :
                         virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
                         workspaceBadgeClassMap.voice
@@ -1268,6 +1318,11 @@ Content-Type: application/json
         // 文件名回显
         document.getElementById('reg_file').addEventListener('change', e => {
             if(e.target.files[0]) document.getElementById('file-name-show').textContent = "已选择：" + e.target.files[0].name;
+        });
+        document.getElementById('emotion_video_file').addEventListener('change', e => {
+            document.getElementById('emotion_video_file_name').textContent = e.target.files[0]
+                ? `已选择：${e.target.files[0].name}`
+                : '拖拽或选择待分析视频';
         });
 
         // === 3. 对接 serve0818.py 真实 API 核心业务逻辑 ===
@@ -1787,6 +1842,71 @@ Content-Type: application/json
                 btn.classList.remove('btn-busy');
                 btn.innerHTML = oldHtml;
                 throw error;
+            }
+        }
+
+        function renderEmotionTimeline(payload) {
+            const summaryEl = document.getElementById('emotion_summary');
+            const listEl = document.getElementById('emotion_timeline_list');
+            const jsonEl = document.getElementById('emotion_result_json');
+            const items = Array.isArray(payload?.data) ? payload.data : [];
+
+            if (jsonEl) {
+                jsonEl.textContent = JSON.stringify(payload || {}, null, 2);
+            }
+            if (summaryEl) {
+                summaryEl.textContent = items.length
+                    ? `分析完成，共返回 ${items.length} 个时间点。可用于后续情感地图建模、情绪触发和连续行为分析。`
+                    : '服务已返回，但没有可展示的时间线数据。';
+            }
+            if (!listEl) return;
+            if (!items.length) {
+                listEl.innerHTML = '<div class="text-slate-500">当前结果为空。</div>';
+                return;
+            }
+            listEl.innerHTML = items.map((item, idx) => `
+                <div class="scene-list-item ${idx === 0 ? 'latest' : ''}">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="font-medium text-white">时间点 ${Number(item.timestamp ?? 0).toFixed(2)}s</div>
+                        <div class="mini-chip">情绪值 ${Number(item.emotion_score ?? 0).toFixed(4)}</div>
+                    </div>
+                    ${typeof item.arousal_score === 'number' ? `<div class="text-xs text-slate-400 mt-2">唤醒度 ${item.arousal_score.toFixed(4)}</div>` : ''}
+                </div>
+            `).join('');
+        }
+
+        async function analyzeEmotionVideo() {
+            const fileInput = document.getElementById('emotion_video_file');
+            const summaryEl = document.getElementById('emotion_summary');
+            const listEl = document.getElementById('emotion_timeline_list');
+            const jsonEl = document.getElementById('emotion_result_json');
+            const file = fileInput?.files?.[0];
+            if (!file) return showToast('请先选择待分析视频');
+            if (!String(file.type || '').startsWith('video/')) return showToast('请选择视频文件');
+
+            if (summaryEl) summaryEl.textContent = '正在上传视频并调用连续时间情绪识别服务，请稍候...';
+            if (listEl) listEl.innerHTML = '<div class="text-slate-500">服务处理中，请稍候...</div>';
+            if (jsonEl) jsonEl.textContent = '等待服务返回...';
+
+            const fd = new FormData();
+            fd.append('file', file);
+
+            const btn = document.getElementById('btn_emotion_analyze');
+            try {
+                const payload = await withButtonBusy(btn, '分析中...', '分析完成', async () => {
+                    return await fetchJsonWithTextFallback('/proxy/emotion/analyze', {
+                        method: 'POST',
+                        headers: getAuthHeaders(),
+                        body: fd
+                    });
+                });
+                renderEmotionTimeline(payload);
+                showToast(`连续时间情绪识别完成，共 ${Array.isArray(payload?.data) ? payload.data.length : 0} 个时间点`);
+            } catch (error) {
+                if (summaryEl) summaryEl.textContent = `分析失败：${error.message}`;
+                if (listEl) listEl.innerHTML = `<div class="text-rose-300">分析失败：${escapeHtml(error.message)}</div>`;
+                if (jsonEl) jsonEl.textContent = String(error.message || '分析失败');
+                showToast(`情绪识别失败：${error.message}`);
             }
         }
 
@@ -2695,6 +2815,7 @@ Content-Type: application/json
             const adminUserSearch = document.getElementById('admin_user_search');
             const adminRoleFilter = document.getElementById('admin_role_filter');
             const adminStatusFilter = document.getElementById('admin_status_filter');
+            const btnEmotionAnalyze = document.getElementById('btn_emotion_analyze');
 
             if (btnAdminCreateUser) {
                 btnAdminCreateUser.onclick = async () => {
@@ -2727,6 +2848,11 @@ Content-Type: application/json
             if (adminUserSearch) adminUserSearch.addEventListener('input', handleAdminFilterChange);
             if (adminRoleFilter) adminRoleFilter.addEventListener('change', handleAdminFilterChange);
             if (adminStatusFilter) adminStatusFilter.addEventListener('change', handleAdminFilterChange);
+            if (btnEmotionAnalyze) {
+                btnEmotionAnalyze.onclick = async () => {
+                    await analyzeEmotionVideo();
+                };
+            }
 
             const model3dQuality = document.getElementById('model3d_quality');
             if (model3dQuality) {

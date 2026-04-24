@@ -369,6 +369,7 @@ DEFAULT_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
 HUNYUAN_WORLD_BASE = os.getenv("HUNYUAN_WORLD_BASE", "http://192.168.8.203:8001").rstrip("/")
 MODEL3D_BASE = os.getenv("MODEL3D_BASE", "https://3d.app.xdo.icu:443").rstrip("/")
 COMFYUI_BASE = os.getenv("COMFYUI_BASE", "https://comfyui.app.xdo.icu").rstrip("/")
+EMOTION_SERVICE_BASE = os.getenv("EMOTION_SERVICE_BASE", "http://127.0.0.1:9011").rstrip("/")
 COMFYUI_SONG_WORKFLOW_PATH = os.getenv("COMFYUI_SONG_WORKFLOW_PATH", os.path.join(BASE_DIR, "HeartMula(1).json"))
 COMFYUI_TIMEOUT_S = float(os.getenv("COMFYUI_TIMEOUT_S", "600"))
 GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
@@ -1516,6 +1517,39 @@ def proxy_generate_3d_model(body: Dict[str, Any] = Body(...), _: str = Depends(v
         json.dump(metadata, f, ensure_ascii=False, indent=2)
 
     return _load_model3d_task(task_id)
+
+
+@app.post("/proxy/emotion/analyze")
+async def proxy_emotion_analyze(file: UploadFile = File(...), _: Dict[str, Any] = Depends(verify_token)):
+    filename = (file.filename or "upload.mp4").strip() or "upload.mp4"
+    content_type = (file.content_type or "").strip()
+    if content_type and not content_type.startswith("video/"):
+        raise HTTPException(status_code=400, detail="请上传视频文件")
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="上传文件不能为空")
+
+    try:
+        resp = requests.post(
+            _proxy_join_url(EMOTION_SERVICE_BASE, "/api/analyze"),
+            files={"file": (filename, io.BytesIO(file_bytes), content_type or "application/octet-stream")},
+            timeout=1800,
+        )
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"Emotion service request failed: {e}")
+
+    text = resp.text or ""
+    try:
+        data = resp.json() if text else {}
+    except Exception:
+        data = {"raw": text}
+
+    if not resp.ok:
+        detail = data.get("detail") or data.get("message") or data.get("raw") or f"HTTP {resp.status_code}"
+        raise HTTPException(status_code=resp.status_code if resp.status_code < 500 else 502, detail=str(detail)[:500])
+
+    return data
 
 
 @app.get("/proxy/models")
@@ -3207,4 +3241,4 @@ async def chat_msg_ws(ws: WebSocket):
             pass
 # ================== 入口提示 ==================
 # 启动命令（示例）：
-# uvicorn serve05:app --host 0.0.0.0 --port 7002 --reload
+# uvicorn serve05:app --host 0.0.0.0 --port 7001 --reload
