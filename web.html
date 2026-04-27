@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/PLYLoader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/GLTFLoader.js"></script>
@@ -81,6 +82,8 @@
         .tab-content { display: none; animation: fadeIn 0.4s ease; }
         .tab-content.active { display: block; }
         .viewer-canvas { width: 100%; height: 360px; display: block; border-radius: 16px; background: radial-gradient(circle at center, rgba(30,41,59,0.8), rgba(2,6,23,0.95)); }
+        .emotion-video { width: 100%; border-radius: 16px; background: #000; min-height: 280px; }
+        .emotion-chart { width: 100%; min-height: 320px; }
         .mini-chip { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:999px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); color:#cbd5e1; font-size:12px; }
         .scene-list-item { padding: 10px 12px; border-radius: 14px; cursor: pointer; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); color: #e2e8f0; transition: all .2s ease; }
         .scene-list-item:hover { background: rgba(34,211,238,0.08); border-color: rgba(34,211,238,0.3); }
@@ -880,12 +883,18 @@ Content-Type: application/json
                                     </div>
                                 </div>
                                 <div id="emotion_summary" class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400 mb-4">上传视频后将显示分析摘要。</div>
+                                <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                                        <div class="text-sm text-slate-400 mb-3">视频预览</div>
+                                        <video id="emotion_video_player" class="emotion-video" controls preload="metadata"></video>
+                                    </div>
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                                        <div class="text-sm text-slate-400 mb-3">情绪曲线</div>
+                                        <div id="emotion_chart" class="emotion-chart"></div>
+                                    </div>
+                                </div>
                                 <div id="emotion_timeline_list" class="space-y-2 max-h-[360px] overflow-y-auto text-sm text-slate-300">
                                     <div class="text-slate-500">尚未开始分析。</div>
-                                </div>
-                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
-                                    <div class="text-sm text-slate-400 mb-2">原始返回 JSON</div>
-                                    <pre id="emotion_result_json" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[180px]">等待服务返回...</pre>
                                 </div>
                             </div>
                         </div>
@@ -960,9 +969,13 @@ Content-Type: application/json
          let authToken = localStorage.getItem("auth_token") || "";
          let authUser = localStorage.getItem("auth_user") || "";
          let authRole = localStorage.getItem("auth_role") || "";
+         let currentModuleKey = "voice";
          let currentAudioTaskId = "";
          let currentSongTaskId = "";
          let adminUsersCache = [];
+         let emotionChart = null;
+         let emotionTimelineCache = [];
+         let emotionVideoObjectUrl = "";
 
         function isAdmin() {
             return authRole === 'admin';
@@ -1001,6 +1014,14 @@ Content-Type: application/json
                 } else {
                     userLabel.classList.add('hidden');
                     userLabel.textContent = '';
+                }
+            }
+
+            renderCards(currentModuleKey);
+            if (!isAdmin()) {
+                const adminView = document.getElementById('ws-user_admin');
+                if (adminView?.classList.contains('active')) {
+                    openWorkspace('tts');
                 }
             }
         }
@@ -1091,6 +1112,7 @@ Content-Type: application/json
         }
 
         function switchModule(moduleKey, element) {
+            currentModuleKey = moduleKey;
             document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
             element.classList.add('active');
             closeWorkspace();
@@ -1284,6 +1306,10 @@ Content-Type: application/json
         }
 
         function switchWorkspaceTab(tabId, triggerEl = null) {
+            if (tabId === 'user_admin' && !isAdmin()) {
+                showToast('只有管理员可以进入用户管理');
+                tabId = 'tts';
+            }
             document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
 
@@ -1312,7 +1338,82 @@ Content-Type: application/json
             requestAnimationFrame(() => {
                 if (tabId === 'space') resizeViewer(spaceViewer, document.getElementById('space_viewer'));
                 if (tabId === 'model3d') resizeViewer(model3dViewer, document.getElementById('model3d_viewer'));
+                if (tabId === 'map_view') emotionChart?.resize();
             });
+        }
+
+        function getEmotionLabel(score) {
+            if (score >= 0.6) return "高兴 / 激动";
+            if (score >= 0.2) return "轻松 / 积极";
+            if (score >= -0.2) return "平静 / 中性";
+            if (score >= -0.6) return "焦虑 / 沮丧";
+            return "难过 / 愤怒";
+        }
+
+        function ensureEmotionChart() {
+            const chartEl = document.getElementById('emotion_chart');
+            if (!chartEl || typeof echarts === 'undefined') return null;
+            if (!emotionChart) {
+                emotionChart = echarts.init(chartEl);
+            }
+            emotionChart.setOption({
+                backgroundColor: 'transparent',
+                animation: false,
+                title: { text: '情绪效价 (Valence) 演化', left: 8, textStyle: { color: '#ddd', fontSize: 15, fontWeight: 600 } },
+                grid: { left: 42, right: 18, top: 46, bottom: 36 },
+                tooltip: {
+                    trigger: 'axis',
+                    formatter: params => {
+                        const point = params?.[0];
+                        if (!point) return '';
+                        return `时间: ${point.name}s<br/>状态: <b style="color:#00d2ff">${getEmotionLabel(point.value)}</b><br/>情绪值: ${Number(point.value).toFixed(4)}`;
+                    }
+                },
+                xAxis: { type: 'category', data: [], axisLabel: { color: '#888' }, axisLine: { lineStyle: { color: '#475569' } } },
+                yAxis: { type: 'value', min: -1, max: 1, splitLine: { lineStyle: { color: '#334155' } }, axisLabel: { color: '#888' } },
+                visualMap: {
+                    show: false,
+                    dimension: 1,
+                    pieces: [
+                        { gt: 0.2, color: '#00ff88' },
+                        { gt: -0.2, lte: 0.2, color: '#00d2ff' },
+                        { lte: -0.2, color: '#ff4444' }
+                    ]
+                },
+                series: [{
+                    name: 'Valence',
+                    type: 'line',
+                    smooth: true,
+                    symbol: 'circle',
+                    symbolSize: 7,
+                    data: [],
+                    lineStyle: { width: 4 }
+                }]
+            });
+            return emotionChart;
+        }
+
+        function resetEmotionVideoPreview() {
+            const player = document.getElementById('emotion_video_player');
+            if (!player) return;
+            player.pause();
+            player.removeAttribute('src');
+            player.load();
+            if (emotionVideoObjectUrl) {
+                URL.revokeObjectURL(emotionVideoObjectUrl);
+                emotionVideoObjectUrl = "";
+            }
+        }
+
+        function syncEmotionChartWithVideo() {
+            if (!emotionChart || !emotionTimelineCache.length) return;
+            const player = document.getElementById('emotion_video_player');
+            const cur = player?.currentTime || 0;
+            let targetIdx = emotionTimelineCache.findIndex(item => Number(item.timestamp ?? 0) >= cur);
+            if (targetIdx < 0) targetIdx = emotionTimelineCache.length - 1;
+            if (targetIdx >= 0) {
+                emotionChart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: targetIdx });
+            }
         }
 
         // 文件名回显
@@ -1848,11 +1949,15 @@ Content-Type: application/json
         function renderEmotionTimeline(payload) {
             const summaryEl = document.getElementById('emotion_summary');
             const listEl = document.getElementById('emotion_timeline_list');
-            const jsonEl = document.getElementById('emotion_result_json');
             const items = Array.isArray(payload?.data) ? payload.data : [];
+            emotionTimelineCache = items;
 
-            if (jsonEl) {
-                jsonEl.textContent = JSON.stringify(payload || {}, null, 2);
+            const chart = ensureEmotionChart();
+            if (chart) {
+                chart.setOption({
+                    xAxis: { data: items.map(item => Number(item.timestamp ?? 0).toFixed(2)) },
+                    series: [{ data: items.map(item => Number(item.emotion_score ?? 0)) }]
+                });
             }
             if (summaryEl) {
                 summaryEl.textContent = items.length
@@ -1879,14 +1984,21 @@ Content-Type: application/json
             const fileInput = document.getElementById('emotion_video_file');
             const summaryEl = document.getElementById('emotion_summary');
             const listEl = document.getElementById('emotion_timeline_list');
-            const jsonEl = document.getElementById('emotion_result_json');
+            const player = document.getElementById('emotion_video_player');
             const file = fileInput?.files?.[0];
             if (!file) return showToast('请先选择待分析视频');
             if (!String(file.type || '').startsWith('video/')) return showToast('请选择视频文件');
 
             if (summaryEl) summaryEl.textContent = '正在上传视频并调用连续时间情绪识别服务，请稍候...';
             if (listEl) listEl.innerHTML = '<div class="text-slate-500">服务处理中，请稍候...</div>';
-            if (jsonEl) jsonEl.textContent = '等待服务返回...';
+            emotionTimelineCache = [];
+            ensureEmotionChart()?.setOption({ xAxis: { data: [] }, series: [{ data: [] }] });
+            resetEmotionVideoPreview();
+            if (player) {
+                emotionVideoObjectUrl = URL.createObjectURL(file);
+                player.src = emotionVideoObjectUrl;
+                player.load();
+            }
 
             const fd = new FormData();
             fd.append('file', file);
@@ -1905,8 +2017,22 @@ Content-Type: application/json
             } catch (error) {
                 if (summaryEl) summaryEl.textContent = `分析失败：${error.message}`;
                 if (listEl) listEl.innerHTML = `<div class="text-rose-300">分析失败：${escapeHtml(error.message)}</div>`;
-                if (jsonEl) jsonEl.textContent = String(error.message || '分析失败');
                 showToast(`情绪识别失败：${error.message}`);
+            }
+        }
+
+        async function bootstrapAuth() {
+            applyRoleUI();
+            if (!authToken) return;
+            try {
+                const resp = await fetch('/auth/me', { headers: getAuthHeaders() });
+                if (!resp.ok) throw new Error('登录状态已失效');
+                const user = await resp.json();
+                setAuthState(authToken, user || {});
+                enterApp();
+            } catch (error) {
+                setAuthState("", null);
+                showToast('登录状态已失效，请重新登录');
             }
         }
 
@@ -2816,6 +2942,7 @@ Content-Type: application/json
             const adminRoleFilter = document.getElementById('admin_role_filter');
             const adminStatusFilter = document.getElementById('admin_status_filter');
             const btnEmotionAnalyze = document.getElementById('btn_emotion_analyze');
+            const emotionVideoPlayer = document.getElementById('emotion_video_player');
 
             if (btnAdminCreateUser) {
                 btnAdminCreateUser.onclick = async () => {
@@ -2853,6 +2980,9 @@ Content-Type: application/json
                     await analyzeEmotionVideo();
                 };
             }
+            if (emotionVideoPlayer) {
+                emotionVideoPlayer.addEventListener('timeupdate', syncEmotionChartWithVideo);
+            }
 
             const model3dQuality = document.getElementById('model3d_quality');
             if (model3dQuality) {
@@ -2862,11 +2992,8 @@ Content-Type: application/json
 
             initSpaceViewer();
             initModel3dViewer();
-            applyRoleUI();
-            const hasToken = !!localStorage.getItem('auth_token');
-            if (hasToken) {
-                enterApp();
-            }
+            ensureEmotionChart();
+            bootstrapAuth();
         }
 
         bindVirtualRealActions();

@@ -1518,7 +1518,7 @@ def proxy_generate_3d_model(body: Dict[str, Any] = Body(...), _: str = Depends(v
 
     return _load_model3d_task(task_id)
 
-
+ 
 @app.post("/proxy/emotion/analyze")
 async def proxy_emotion_analyze(file: UploadFile = File(...), _: Dict[str, Any] = Depends(verify_token)):
     filename = (file.filename or "upload.mp4").strip() or "upload.mp4"
