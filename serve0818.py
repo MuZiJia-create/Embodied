@@ -420,10 +420,155 @@ class UpdateUserRequest(BaseModel):
     is_active: Optional[bool] = None
 
 
+class CreateApiModuleRequest(BaseModel):
+    code: str
+    name: str
+    category: str = "other"
+    method: str = "GET"
+    path: str
+    description: str = ""
+    auth_mode: str = "token"
+    is_enabled: bool = True
+
+
+class UpdateApiModuleRequest(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    category: Optional[str] = None
+    method: Optional[str] = None
+    path: Optional[str] = None
+    description: Optional[str] = None
+    auth_mode: Optional[str] = None
+    is_enabled: Optional[bool] = None
+
+
+class CreateApiKeyRequest(BaseModel):
+    name: str
+    description: str = ""
+    allowed_modules: List[str] = []
+    is_active: bool = True
+    expires_at: Optional[int] = None
+
+
+class UpdateApiKeyRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    allowed_modules: Optional[List[str]] = None
+    is_active: Optional[bool] = None
+    expires_at: Optional[int] = None
+
+
+class CreateOpenApiClientRequest(BaseModel):
+    name: str
+    remark: str = ""
+    status: str = "active"
+
+
+class UpdateOpenApiClientRequest(BaseModel):
+    name: Optional[str] = None
+    remark: Optional[str] = None
+    status: Optional[str] = None
+
+
+class CreateOpenApiKeyRequest(BaseModel):
+    client_id: int
+    name: str
+    allowed_modules: List[str] = []
+    status: str = "active"
+    expires_at: Optional[int] = None
+
+
+class UpdateOpenApiKeyRequest(BaseModel):
+    client_id: Optional[int] = None
+    name: Optional[str] = None
+    allowed_modules: Optional[List[str]] = None
+    status: Optional[str] = None
+    expires_at: Optional[int] = None
+
+
+class OpenApiTtsRequest(BaseModel):
+    spk_id: str
+    text: str
+
+
+class OpenApiChatRequest(BaseModel):
+    message: str
+    system_prompt: str = ""
+    conversation_id: Optional[str] = None
+    user_id: Optional[str] = None
+
+
+class OpenApiSongJobRequest(BaseModel):
+    tags: str
+    lyrics: str
+    song_name: str = ""
+    duration_seconds: Optional[int] = None
+    seed: Optional[int] = None
+    temperature: Optional[float] = None
+    top_k: Optional[int] = None
+    cfg_scale: Optional[float] = None
+
+
+SYSTEM_API_MODULES: List[Dict[str, Any]] = [
+    {"code": "auth_login", "name": "账号登录", "category": "auth", "method": "POST", "path": "/login", "description": "控制台账号密码登录。", "auth_mode": "public"},
+    {"code": "auth_profile", "name": "当前用户信息", "category": "auth", "method": "GET", "path": "/auth/me", "description": "获取当前登录用户信息。", "auth_mode": "token"},
+    {"code": "speaker_list", "name": "声纹列表", "category": "voice", "method": "GET", "path": "/speakers", "description": "读取已注册声纹列表。", "auth_mode": "token"},
+    {"code": "speaker_register", "name": "声纹注册", "category": "voice", "method": "POST", "path": "/speakers/register", "description": "上传参考音频并注册声纹。", "auth_mode": "admin"},
+    {"code": "speaker_detail", "name": "声纹详情", "category": "voice", "method": "GET", "path": "/speakers/{spk_id}", "description": "读取单个声纹详情。", "auth_mode": "token"},
+    {"code": "speaker_update", "name": "更新声纹提示词", "category": "voice", "method": "PUT", "path": "/speakers/{spk_id}", "description": "更新声纹提示词。", "auth_mode": "admin"},
+    {"code": "speaker_rename", "name": "重命名声纹", "category": "voice", "method": "PUT", "path": "/speakers/{spk_id}/rename", "description": "修改声纹 ID。", "auth_mode": "admin"},
+    {"code": "speaker_delete", "name": "删除声纹", "category": "voice", "method": "DELETE", "path": "/speakers/{spk_id}", "description": "删除已注册声纹。", "auth_mode": "admin"},
+    {"code": "tts_synthesize", "name": "语音合成", "category": "voice", "method": "POST", "path": "/synthesize", "description": "非流式语音合成。", "auth_mode": "token"},
+    {"code": "tts_stream", "name": "流式语音合成", "category": "voice", "method": "POST", "path": "/synthesize_stream", "description": "流式语音合成输出。", "auth_mode": "token"},
+    {"code": "clone_voice", "name": "声纹克隆", "category": "voice", "method": "POST", "path": "/clone", "description": "同步声纹克隆接口。", "auth_mode": "token"},
+    {"code": "clone_voice_stream", "name": "流式声纹克隆", "category": "voice", "method": "POST", "path": "/clone_stream", "description": "流式声纹克隆接口。", "auth_mode": "token"},
+    {"code": "chat_send", "name": "文本对话", "category": "chat", "method": "POST", "path": "/chat/send", "description": "阻塞式文本对话。", "auth_mode": "token"},
+    {"code": "chat_params", "name": "对话参数", "category": "chat", "method": "GET", "path": "/chat/params", "description": "读取当前对话参数。", "auth_mode": "public"},
+    {"code": "chat_start", "name": "对话初始化", "category": "chat", "method": "POST", "path": "/chat/start", "description": "初始化会话上下文。", "auth_mode": "token"},
+    {"code": "chat_tts_stream", "name": "问答并语音播报", "category": "chat", "method": "POST", "path": "/chat/ask_tts_stream", "description": "对话结果转语音流。", "auth_mode": "token"},
+    {"code": "space_generate", "name": "空间生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_space_only", "description": "文本生成空间场景。", "auth_mode": "token"},
+    {"code": "space_generate_image", "name": "图生空间", "category": "virtual", "method": "POST", "path": "/proxy/generate_scene_from_image", "description": "由图片生成空间场景。", "auth_mode": "token"},
+    {"code": "space_tasks", "name": "空间任务列表", "category": "virtual", "method": "GET", "path": "/proxy/tasks", "description": "读取空间任务列表。", "auth_mode": "token"},
+    {"code": "space_task_detail", "name": "空间任务详情", "category": "virtual", "method": "GET", "path": "/proxy/tasks/{task_id}", "description": "读取空间任务详情。", "auth_mode": "token"},
+    {"code": "music_generate", "name": "音频生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_music_only", "description": "生成环境音或背景音乐。", "auth_mode": "token"},
+    {"code": "song_generate", "name": "歌曲生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_song", "description": "调用 ComfyUI 工作流生成歌曲。", "auth_mode": "token"},
+    {"code": "song_list", "name": "歌曲历史", "category": "virtual", "method": "GET", "path": "/proxy/songs", "description": "读取歌曲历史列表。", "auth_mode": "token"},
+    {"code": "song_detail", "name": "歌曲详情", "category": "virtual", "method": "GET", "path": "/proxy/songs/{task_id}", "description": "读取歌曲详情。", "auth_mode": "token"},
+    {"code": "model3d_generate", "name": "3D 模型生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_3d_model", "description": "上传图片生成 3D 模型。", "auth_mode": "token"},
+    {"code": "model3d_list", "name": "3D 模型历史", "category": "virtual", "method": "GET", "path": "/proxy/models", "description": "读取 3D 模型任务列表。", "auth_mode": "token"},
+    {"code": "model3d_detail", "name": "3D 模型详情", "category": "virtual", "method": "GET", "path": "/proxy/models/{task_id}", "description": "读取 3D 模型任务详情。", "auth_mode": "token"},
+    {"code": "emotion_analyze", "name": "连续情绪识别", "category": "emotion", "method": "POST", "path": "/proxy/emotion/analyze", "description": "上传视频分析情绪时间线。", "auth_mode": "token"},
+    {"code": "download_local", "name": "任务文件下载", "category": "download", "method": "GET", "path": "/downloads/{task_kind}/{task_id}/{filename}", "description": "下载平台生成的本地文件。", "auth_mode": "token"},
+]
+
+OPENAPI_SERVICE_MODULES: List[Dict[str, Any]] = [
+    {"code": "tts", "name": "语音合成", "category": "voice", "method": "POST", "path": "/openapi/v1/tts", "description": "第三方调用文本转语音。", "is_async": 0},
+    {"code": "chat", "name": "文本对话", "category": "chat", "method": "POST", "path": "/openapi/v1/chat", "description": "第三方调用阻塞式文本问答。", "is_async": 0},
+    {"code": "song_jobs", "name": "歌曲生成任务", "category": "music", "method": "POST", "path": "/openapi/v1/song/jobs", "description": "提交歌曲生成异步任务。", "is_async": 1},
+    {"code": "jobs_read", "name": "任务状态查询", "category": "jobs", "method": "GET", "path": "/openapi/v1/jobs/{job_id}", "description": "查询开放平台异步任务状态与结果。", "is_async": 1},
+]
+
+
 def _auth_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(AUTH_DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _validate_username(username: str) -> str:
+    value = (username or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", value):
+        raise HTTPException(status_code=400, detail="用户名需为 3-32 位，可包含字母、数字、点、下划线或短横线")
+    return value
+
+
+def _validate_password(password: str, *, allow_empty: bool = False) -> str:
+    value = password or ""
+    if allow_empty and value == "":
+        return value
+    if len(value) < 6:
+        raise HTTPException(status_code=400, detail="密码至少需要 6 位")
+    return value
 
 
 def _password_hash(password: str, salt: Optional[bytes] = None) -> str:
@@ -518,6 +663,18 @@ def _list_users() -> List[Dict[str, Any]]:
             conn.close()
 
 
+def _count_active_admins() -> int:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            row = conn.execute(
+                "SELECT COUNT(1) AS c FROM users WHERE role = 'admin' AND is_active = 1"
+            ).fetchone()
+            return int(row["c"] or 0)
+        finally:
+            conn.close()
+
+
 def _create_user(username: str, password: str, role: str = "user", is_active: bool = True) -> int:
     now = int(time.time())
     with AUTH_DB_LOCK:
@@ -562,6 +719,674 @@ def _update_user(user_id: int, *, role: Optional[str] = None, password: Optional
             conn.close()
 
 
+def _delete_user(user_id: int):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _public_api_module(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "code": row["code"],
+        "name": row["name"],
+        "category": row["category"],
+        "method": row["method"],
+        "path": row["path"],
+        "description": row["description"],
+        "auth_mode": row["auth_mode"],
+        "is_enabled": bool(row["is_enabled"]),
+        "source": row["source"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _public_api_key(row: sqlite3.Row) -> Dict[str, Any]:
+    try:
+        allowed_modules = json.loads(row["allowed_modules"] or "[]")
+    except Exception:
+        allowed_modules = []
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "api_key": row["api_key"],
+        "description": row["description"],
+        "allowed_modules": allowed_modules,
+        "is_active": bool(row["is_active"]),
+        "expires_at": row["expires_at"],
+        "last_used_at": row["last_used_at"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _list_api_modules() -> List[Dict[str, Any]]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT id, code, name, category, method, path, description, auth_mode, is_enabled, source, created_at, updated_at
+                FROM api_modules
+                ORDER BY category ASC, method ASC, path ASC, id ASC
+                """
+            ).fetchall()
+            return [_public_api_module(row) for row in rows]
+        finally:
+            conn.close()
+
+
+def _get_api_module(module_id: int) -> Optional[sqlite3.Row]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                """
+                SELECT id, code, name, category, method, path, description, auth_mode, is_enabled, source, created_at, updated_at
+                FROM api_modules WHERE id = ?
+                """,
+                (module_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _create_api_module(data: Dict[str, Any], source: str = "manual") -> int:
+    now = int(time.time())
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO api_modules (code, name, category, method, path, description, auth_mode, is_enabled, source, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    data["code"],
+                    data["name"],
+                    data.get("category") or "other",
+                    data.get("method") or "GET",
+                    data["path"],
+                    data.get("description") or "",
+                    data.get("auth_mode") or "token",
+                    1 if data.get("is_enabled", True) else 0,
+                    source,
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="API 模块编码已存在")
+        finally:
+            conn.close()
+
+
+def _update_api_module(module_id: int, data: Dict[str, Any]):
+    updates = []
+    params: List[Any] = []
+    for field in ("code", "name", "category", "method", "path", "description", "auth_mode"):
+        if field in data and data[field] is not None:
+            updates.append(f"{field} = ?")
+            params.append(data[field])
+    if "is_enabled" in data and data["is_enabled"] is not None:
+        updates.append("is_enabled = ?")
+        params.append(1 if data["is_enabled"] else 0)
+    if not updates:
+        return
+    updates.append("updated_at = ?")
+    params.append(int(time.time()))
+    params.append(module_id)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute(f"UPDATE api_modules SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _delete_api_module(module_id: int):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("DELETE FROM api_modules WHERE id = ?", (module_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _list_api_keys() -> List[Dict[str, Any]]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT id, name, api_key, description, allowed_modules, is_active, expires_at, last_used_at, created_at, updated_at
+                FROM api_keys
+                ORDER BY id DESC
+                """
+            ).fetchall()
+            return [_public_api_key(row) for row in rows]
+        finally:
+            conn.close()
+
+
+def _get_api_key(key_id: int) -> Optional[sqlite3.Row]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                """
+                SELECT id, name, api_key, description, allowed_modules, is_active, expires_at, last_used_at, created_at, updated_at
+                FROM api_keys WHERE id = ?
+                """,
+                (key_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _issue_api_key_value() -> str:
+    return "emb_" + secrets.token_urlsafe(24)
+
+
+def _create_api_key(name: str, description: str, allowed_modules: List[str], is_active: bool, expires_at: Optional[int]) -> int:
+    now = int(time.time())
+    api_key = _issue_api_key_value()
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO api_keys (name, api_key, description, allowed_modules, is_active, expires_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    name,
+                    api_key,
+                    description,
+                    json.dumps(allowed_modules, ensure_ascii=False),
+                    1 if is_active else 0,
+                    expires_at,
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="API 密钥生成失败，请重试")
+        finally:
+            conn.close()
+
+
+def _update_api_key(key_id: int, data: Dict[str, Any]):
+    updates = []
+    params: List[Any] = []
+    for field in ("name", "description", "expires_at"):
+        if field in data and data[field] is not None:
+            updates.append(f"{field} = ?")
+            params.append(data[field])
+    if "allowed_modules" in data and data["allowed_modules"] is not None:
+        updates.append("allowed_modules = ?")
+        params.append(json.dumps(data["allowed_modules"], ensure_ascii=False))
+    if "is_active" in data and data["is_active"] is not None:
+        updates.append("is_active = ?")
+        params.append(1 if data["is_active"] else 0)
+    if not updates:
+        return
+    updates.append("updated_at = ?")
+    params.append(int(time.time()))
+    params.append(key_id)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute(f"UPDATE api_keys SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _delete_api_key(key_id: int):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _now_ts() -> int:
+    return int(time.time())
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+
+
+def _hash_openapi_secret(secret: str) -> str:
+    return hashlib.sha256(f"{TOKEN_SIGNING_KEY}:{secret}".encode("utf-8")).hexdigest()
+
+
+def _generate_openapi_secret() -> str:
+    return "emb_live_" + secrets.token_urlsafe(24)
+
+
+def _mask_openapi_secret(secret_or_prefix: str) -> str:
+    value = (secret_or_prefix or "").strip()
+    if not value:
+        return ""
+    if len(value) <= 12:
+        return value[:4] + "****"
+    return value[:8] + "****" + value[-4:]
+
+
+def _public_openapi_client(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "status": row["status"],
+        "remark": row["remark"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _public_openapi_module(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "code": row["code"],
+        "name": row["name"],
+        "category": row["category"],
+        "method": row["method"],
+        "path": row["path"],
+        "description": row["description"],
+        "is_async": bool(row["is_async"]),
+        "enabled": bool(row["enabled"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _list_openapi_clients() -> List[Dict[str, Any]]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                "SELECT id, name, status, remark, created_at, updated_at FROM openapi_clients ORDER BY id DESC"
+            ).fetchall()
+            return [_public_openapi_client(row) for row in rows]
+        finally:
+            conn.close()
+
+
+def _get_openapi_client(client_id: int) -> Optional[sqlite3.Row]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                "SELECT id, name, status, remark, created_at, updated_at FROM openapi_clients WHERE id = ?",
+                (client_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _create_openapi_client(name: str, remark: str, status: str) -> int:
+    now = _now_ts()
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO openapi_clients (name, status, remark, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (name, status, remark, now, now),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def _update_openapi_client(client_id: int, data: Dict[str, Any]):
+    updates = []
+    params: List[Any] = []
+    for field in ("name", "status", "remark"):
+        if field in data and data[field] is not None:
+            updates.append(f"{field} = ?")
+            params.append(data[field])
+    if not updates:
+        return
+    updates.append("updated_at = ?")
+    params.append(_now_ts())
+    params.append(client_id)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute(f"UPDATE openapi_clients SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _delete_openapi_client(client_id: int):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("DELETE FROM openapi_key_modules WHERE key_id IN (SELECT id FROM openapi_keys WHERE client_id = ?)", (client_id,))
+            conn.execute("DELETE FROM openapi_keys WHERE client_id = ?", (client_id,))
+            conn.execute("DELETE FROM openapi_clients WHERE id = ?", (client_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _list_openapi_modules() -> List[Dict[str, Any]]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT id, code, name, category, method, path, description, is_async, enabled, created_at, updated_at
+                FROM openapi_modules
+                WHERE enabled = 1
+                ORDER BY category ASC, id ASC
+                """
+            ).fetchall()
+            return [_public_openapi_module(row) for row in rows]
+        finally:
+            conn.close()
+
+
+def _list_openapi_key_modules(key_id: int) -> List[str]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                "SELECT module_code FROM openapi_key_modules WHERE key_id = ? ORDER BY module_code ASC",
+                (key_id,),
+            ).fetchall()
+            return [str(row["module_code"]) for row in rows]
+        finally:
+            conn.close()
+
+
+def _public_openapi_key(row: sqlite3.Row, allowed_modules: Optional[List[str]] = None, include_secret: bool = False, plain_secret: str = "") -> Dict[str, Any]:
+    modules = allowed_modules if allowed_modules is not None else _list_openapi_key_modules(int(row["id"]))
+    data = {
+        "id": row["id"],
+        "client_id": row["client_id"],
+        "client_name": row["client_name"],
+        "name": row["name"],
+        "key_prefix": row["key_prefix"],
+        "key_preview": _mask_openapi_secret(row["key_prefix"]),
+        "status": row["status"],
+        "expires_at": row["expires_at"],
+        "last_used_at": row["last_used_at"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "allowed_modules": modules,
+    }
+    if include_secret and plain_secret:
+        data["api_key"] = plain_secret
+    return data
+
+
+def _get_openapi_key_row(key_id: int) -> Optional[sqlite3.Row]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                """
+                SELECT k.id, k.client_id, c.name AS client_name, k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
+                FROM openapi_keys k
+                JOIN openapi_clients c ON c.id = k.client_id
+                WHERE k.id = ?
+                """,
+                (key_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _list_openapi_keys() -> List[Dict[str, Any]]:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT k.id, k.client_id, c.name AS client_name, k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
+                FROM openapi_keys k
+                JOIN openapi_clients c ON c.id = k.client_id
+                ORDER BY k.id DESC
+                """
+            ).fetchall()
+            return [_public_openapi_key(row) for row in rows]
+        finally:
+            conn.close()
+
+
+def _replace_openapi_key_modules(conn: sqlite3.Connection, key_id: int, allowed_modules: List[str]):
+    conn.execute("DELETE FROM openapi_key_modules WHERE key_id = ?", (key_id,))
+    for module_code in sorted(set([str(code).strip() for code in allowed_modules if str(code).strip()])):
+        conn.execute(
+            "INSERT INTO openapi_key_modules (key_id, module_code, created_at) VALUES (?, ?, ?)",
+            (key_id, module_code, _now_ts()),
+        )
+
+
+def _create_openapi_key(client_id: int, name: str, allowed_modules: List[str], status: str, expires_at: Optional[int]) -> Tuple[int, str]:
+    now = _now_ts()
+    secret = _generate_openapi_secret()
+    prefix = secret[:16]
+    hashed = _hash_openapi_secret(secret)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO openapi_keys (client_id, name, key_prefix, secret_hash, status, expires_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (client_id, name, prefix, hashed, status, expires_at, now, now),
+            )
+            key_id = int(cur.lastrowid)
+            _replace_openapi_key_modules(conn, key_id, allowed_modules)
+            conn.commit()
+            return key_id, secret
+        finally:
+            conn.close()
+
+
+def _update_openapi_key(key_id: int, data: Dict[str, Any]):
+    updates = []
+    params: List[Any] = []
+    for field in ("client_id", "name", "status", "expires_at"):
+        if field in data and data[field] is not None:
+            updates.append(f"{field} = ?")
+            params.append(data[field])
+    if updates:
+        updates.append("updated_at = ?")
+        params.append(_now_ts())
+        params.append(key_id)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            if updates:
+                conn.execute(f"UPDATE openapi_keys SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            if "allowed_modules" in data and data["allowed_modules"] is not None:
+                _replace_openapi_key_modules(conn, key_id, data["allowed_modules"])
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _delete_openapi_key(key_id: int):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("DELETE FROM openapi_key_modules WHERE key_id = ?", (key_id,))
+            conn.execute("DELETE FROM openapi_keys WHERE id = ?", (key_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _touch_openapi_key_last_used(key_id: int):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute("UPDATE openapi_keys SET last_used_at = ?, updated_at = ? WHERE id = ?", (_now_ts(), _now_ts(), key_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _get_openapi_key_by_secret(secret: str) -> Optional[sqlite3.Row]:
+    hashed = _hash_openapi_secret(secret)
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            return conn.execute(
+                """
+                SELECT k.id, k.client_id, c.name AS client_name, c.status AS client_status, k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
+                FROM openapi_keys k
+                JOIN openapi_clients c ON c.id = k.client_id
+                WHERE k.secret_hash = ?
+                """,
+                (hashed,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+
+def _is_openapi_key_allowed_module(key_id: int, module_code: str) -> bool:
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM openapi_key_modules WHERE key_id = ? AND module_code = ? LIMIT 1",
+                (key_id, module_code),
+            ).fetchone()
+            return row is not None
+        finally:
+            conn.close()
+
+
+def _create_openapi_access_log(key_id: Optional[int], client_id: Optional[int], module_code: str, path: str, method: str, status_code: int, latency_ms: int, ip: str, error_message: str = ""):
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO openapi_access_logs (key_id, client_id, module_code, path, method, status_code, latency_ms, ip, error_message, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (key_id, client_id, module_code, path, method, status_code, latency_ms, ip, error_message[:500], _now_ts()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _list_openapi_access_logs(limit: int = 50, offset: int = 0, client_id: int = 0, key_id: int = 0, module_code: str = "", status_code: int = 0) -> Dict[str, Any]:
+    clauses = []
+    params: List[Any] = []
+    if client_id > 0:
+        clauses.append("l.client_id = ?")
+        params.append(client_id)
+    if key_id > 0:
+        clauses.append("l.key_id = ?")
+        params.append(key_id)
+    if module_code:
+        clauses.append("l.module_code = ?")
+        params.append(module_code)
+    if status_code > 0:
+        clauses.append("l.status_code = ?")
+        params.append(status_code)
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            total_row = conn.execute(
+                f"SELECT COUNT(1) AS c FROM openapi_access_logs l {where_sql}",
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                f"""
+                SELECT l.id, l.key_id, l.client_id, l.module_code, l.path, l.method, l.status_code, l.latency_ms, l.ip, l.error_message, l.created_at,
+                       c.name AS client_name, k.name AS key_name, k.key_prefix
+                FROM openapi_access_logs l
+                LEFT JOIN openapi_clients c ON c.id = l.client_id
+                LEFT JOIN openapi_keys k ON k.id = l.key_id
+                {where_sql}
+                ORDER BY l.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                tuple(params + [limit, offset]),
+            ).fetchall()
+            items = []
+            for row in rows:
+                items.append({
+                    "id": row["id"],
+                    "key_id": row["key_id"],
+                    "key_name": row["key_name"] or "",
+                    "key_preview": _mask_openapi_secret(row["key_prefix"] or ""),
+                    "client_id": row["client_id"],
+                    "client_name": row["client_name"] or "",
+                    "module_code": row["module_code"],
+                    "path": row["path"],
+                    "method": row["method"],
+                    "status_code": row["status_code"],
+                    "latency_ms": row["latency_ms"],
+                    "ip": row["ip"],
+                    "error_message": row["error_message"],
+                    "created_at": row["created_at"],
+                })
+            return {"items": items, "total": int(total_row["c"] or 0), "limit": limit, "offset": offset}
+        finally:
+            conn.close()
+
+
+def _seed_openapi_modules():
+    now = _now_ts()
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            for item in OPENAPI_SERVICE_MODULES:
+                existing = conn.execute("SELECT id FROM openapi_modules WHERE code = ?", (item["code"],)).fetchone()
+                if existing:
+                    conn.execute(
+                        """
+                        UPDATE openapi_modules
+                        SET name = ?, category = ?, method = ?, path = ?, description = ?, is_async = ?, enabled = 1, updated_at = ?
+                        WHERE code = ?
+                        """,
+                        (item["name"], item["category"], item["method"], item["path"], item["description"], item["is_async"], now, item["code"]),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO openapi_modules (code, name, category, method, path, description, is_async, enabled, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                        """,
+                        (item["code"], item["name"], item["category"], item["method"], item["path"], item["description"], item["is_async"], now, now),
+                    )
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def _init_auth_db():
     with AUTH_DB_LOCK:
         conn = _auth_conn()
@@ -580,6 +1405,163 @@ def _init_auth_db():
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS api_modules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    auth_mode TEXT NOT NULL DEFAULT 'token',
+                    is_enabled INTEGER NOT NULL DEFAULT 1,
+                    source TEXT NOT NULL DEFAULT 'manual',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS api_keys (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    api_key TEXT NOT NULL UNIQUE,
+                    description TEXT NOT NULL DEFAULT '',
+                    allowed_modules TEXT NOT NULL DEFAULT '[]',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    expires_at INTEGER,
+                    last_used_at INTEGER,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS openapi_clients (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    remark TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS openapi_keys (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    client_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    key_prefix TEXT NOT NULL,
+                    secret_hash TEXT NOT NULL UNIQUE,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    expires_at INTEGER,
+                    last_used_at INTEGER,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    FOREIGN KEY (client_id) REFERENCES openapi_clients(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS openapi_modules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    is_async INTEGER NOT NULL DEFAULT 0,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS openapi_key_modules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key_id INTEGER NOT NULL,
+                    module_code TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(key_id, module_code),
+                    FOREIGN KEY (key_id) REFERENCES openapi_keys(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS openapi_access_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key_id INTEGER,
+                    client_id INTEGER,
+                    module_code TEXT NOT NULL DEFAULT '',
+                    path TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    status_code INTEGER NOT NULL,
+                    latency_ms INTEGER NOT NULL DEFAULT 0,
+                    ip TEXT NOT NULL DEFAULT '',
+                    error_message TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL
+                )
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _seed_api_modules():
+    now = int(time.time())
+    with AUTH_DB_LOCK:
+        conn = _auth_conn()
+        try:
+            for item in SYSTEM_API_MODULES:
+                existing = conn.execute("SELECT id FROM api_modules WHERE code = ?", (item["code"],)).fetchone()
+                if existing:
+                    conn.execute(
+                        """
+                        UPDATE api_modules
+                        SET name = ?, category = ?, method = ?, path = ?, description = ?, auth_mode = ?, source = 'system', updated_at = ?
+                        WHERE code = ?
+                        """,
+                        (
+                            item["name"],
+                            item["category"],
+                            item["method"],
+                            item["path"],
+                            item.get("description") or "",
+                            item.get("auth_mode") or "token",
+                            now,
+                            item["code"],
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO api_modules (code, name, category, method, path, description, auth_mode, is_enabled, source, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'system', ?, ?)
+                        """,
+                        (
+                            item["code"],
+                            item["name"],
+                            item["category"],
+                            item["method"],
+                            item["path"],
+                            item.get("description") or "",
+                            item.get("auth_mode") or "token",
+                            now,
+                            now,
+                        ),
+                    )
             conn.commit()
         finally:
             conn.close()
@@ -696,6 +1678,83 @@ async def verify_token_flexible(
     return _load_current_user_from_token(final_token)
 
 
+def _extract_openapi_secret(authorization: Optional[str], x_api_key: Optional[str]) -> str:
+    if x_api_key and x_api_key.strip():
+        return x_api_key.strip()
+    if authorization:
+        parts = authorization.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            return parts[1].strip()
+    return ""
+
+
+def require_openapi_key(module_code: str):
+    async def dependency(
+            request: Request,
+            authorization: Optional[str] = Header(None),
+            x_api_key: Optional[str] = Header(None),
+    ):
+        secret = _extract_openapi_secret(authorization, x_api_key)
+        if not secret:
+            raise HTTPException(status_code=401, detail="缺少 API Key")
+        key_row = _get_openapi_key_by_secret(secret)
+        if not key_row:
+            raise HTTPException(status_code=401, detail="无效的 API Key")
+        if str(key_row["client_status"] or "inactive") != "active":
+            raise HTTPException(status_code=403, detail="调用方已被禁用")
+        if str(key_row["status"] or "inactive") != "active":
+            raise HTTPException(status_code=403, detail="API Key 已被禁用")
+        expires_at = key_row["expires_at"]
+        if expires_at is not None and int(expires_at) > 0 and int(expires_at) <= _now_ts():
+            raise HTTPException(status_code=403, detail="API Key 已过期")
+        if not _is_openapi_key_allowed_module(int(key_row["id"]), module_code):
+            raise HTTPException(status_code=403, detail="当前 API Key 无权访问该模块")
+        _touch_openapi_key_last_used(int(key_row["id"]))
+        request.state.openapi_key_id = int(key_row["id"])
+        request.state.openapi_client_id = int(key_row["client_id"])
+        request.state.openapi_module_code = module_code
+        request.state.openapi_key_name = str(key_row["name"] or "")
+        request.state.openapi_client_name = str(key_row["client_name"] or "")
+        return {
+            "id": int(key_row["id"]),
+            "client_id": int(key_row["client_id"]),
+            "client_name": str(key_row["client_name"] or ""),
+            "name": str(key_row["name"] or ""),
+            "module_code": module_code,
+        }
+    return dependency
+
+
+@app.middleware("http")
+async def openapi_access_log_middleware(request: Request, call_next):
+    if not request.url.path.startswith("/openapi/v1"):
+        return await call_next(request)
+    started = time.time()
+    response = None
+    err_msg = ""
+    try:
+        response = await call_next(request)
+        return response
+    except Exception as e:
+        err_msg = str(e)
+        raise
+    finally:
+        try:
+            _create_openapi_access_log(
+                key_id=getattr(request.state, "openapi_key_id", None),
+                client_id=getattr(request.state, "openapi_client_id", None),
+                module_code=str(getattr(request.state, "openapi_module_code", "") or ""),
+                path=request.url.path,
+                method=request.method,
+                status_code=int(getattr(response, "status_code", 500) or 500),
+                latency_ms=int((time.time() - started) * 1000),
+                ip=(request.client.host if request.client else ""),
+                error_message=err_msg,
+            )
+        except Exception as log_err:
+            logger.warning(f"[openapi] access log failed: {log_err}")
+
+
 @app.get("/admin/users")
 def admin_list_users(_: Dict[str, Any] = Depends(require_admin)):
     return {"items": _list_users()}
@@ -703,11 +1762,9 @@ def admin_list_users(_: Dict[str, Any] = Depends(require_admin)):
 
 @app.post("/admin/users")
 def admin_create_user(req: CreateUserRequest, _: Dict[str, Any] = Depends(require_admin)):
-    username = (req.username or "").strip()
-    password = req.password or ""
+    username = _validate_username(req.username)
+    password = _validate_password(req.password)
     role = (req.role or "user").strip().lower()
-    if not username or not password:
-        raise HTTPException(status_code=400, detail="账号或密码不能为空")
     if role not in {"admin", "user"}:
         raise HTTPException(status_code=400, detail="role 仅支持 admin 或 user")
     if _get_user_by_username(username):
@@ -723,18 +1780,294 @@ def admin_update_user(user_id: int, req: UpdateUserRequest, current_user: Dict[s
     if not user:
         raise HTTPException(status_code=404, detail="用户不存在")
     role = req.role.strip().lower() if req.role is not None else None
-    password = req.password if req.password is not None else None
+    password = _validate_password(req.password) if req.password is not None else None
     if role is not None and role not in {"admin", "user"}:
         raise HTTPException(status_code=400, detail="role 仅支持 admin 或 user")
     if user["id"] == current_user["id"] and req.is_active is False:
         raise HTTPException(status_code=400, detail="不能禁用当前登录管理员")
+    if user["role"] == "admin" and bool(user["is_active"]):
+        is_demoting = role == "user"
+        is_disabling = req.is_active is False
+        if (is_demoting or is_disabling) and _count_active_admins() <= 1:
+            raise HTTPException(status_code=400, detail="至少需要保留一个启用中的管理员账号")
     _update_user(user_id, role=role, password=password, is_active=req.is_active)
     fresh = _get_user_by_id(user_id)
     return {"ok": True, "user": _public_user(fresh)}
 
 
+@app.delete("/admin/users/{user_id}")
+def admin_delete_user(user_id: int, current_user: Dict[str, Any] = Depends(require_admin)):
+    user = _get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if user["id"] == current_user["id"]:
+        raise HTTPException(status_code=400, detail="不能删除当前登录管理员")
+    if user["role"] == "admin" and bool(user["is_active"]) and _count_active_admins() <= 1:
+        raise HTTPException(status_code=400, detail="至少需要保留一个启用中的管理员账号")
+    _delete_user(user_id)
+    return {"ok": True}
+
+
+@app.get("/admin/api/routes/discovered")
+def admin_discovered_routes(_: Dict[str, Any] = Depends(require_admin)):
+    items = []
+    for item in SYSTEM_API_MODULES:
+        items.append({
+            "code": item["code"],
+            "name": item["name"],
+            "category": item["category"],
+            "method": item["method"],
+            "path": item["path"],
+            "description": item.get("description") or "",
+            "auth_mode": item.get("auth_mode") or "token",
+        })
+    return {"items": items}
+
+
+@app.post("/admin/api/modules/sync")
+def admin_sync_api_modules(_: Dict[str, Any] = Depends(require_admin)):
+    _seed_api_modules()
+    return {"ok": True, "items": _list_api_modules()}
+
+
+@app.get("/admin/api/modules")
+def admin_list_api_modules(_: Dict[str, Any] = Depends(require_admin)):
+    return {"items": _list_api_modules()}
+
+
+@app.post("/admin/api/modules")
+def admin_create_api_module(req: CreateApiModuleRequest, _: Dict[str, Any] = Depends(require_admin)):
+    code = (req.code or "").strip()
+    name = (req.name or "").strip()
+    path = (req.path or "").strip()
+    if not code or not name or not path:
+        raise HTTPException(status_code=400, detail="code、name、path 不能为空")
+    module_id = _create_api_module(
+        {
+            "code": code,
+            "name": name,
+            "category": (req.category or "other").strip() or "other",
+            "method": (req.method or "GET").strip().upper() or "GET",
+            "path": path,
+            "description": (req.description or "").strip(),
+            "auth_mode": (req.auth_mode or "token").strip() or "token",
+            "is_enabled": req.is_enabled,
+        },
+        source="manual",
+    )
+    created = _get_api_module(module_id)
+    return {"ok": True, "item": _public_api_module(created)}
+
+
+@app.put("/admin/api/modules/{module_id}")
+def admin_update_api_module(module_id: int, req: UpdateApiModuleRequest, _: Dict[str, Any] = Depends(require_admin)):
+    module = _get_api_module(module_id)
+    if not module:
+        raise HTTPException(status_code=404, detail="API 模块不存在")
+    payload: Dict[str, Any] = {}
+    if req.code is not None:
+        payload["code"] = req.code.strip()
+    if req.name is not None:
+        payload["name"] = req.name.strip()
+    if req.category is not None:
+        payload["category"] = req.category.strip() or "other"
+    if req.method is not None:
+        payload["method"] = req.method.strip().upper() or "GET"
+    if req.path is not None:
+        payload["path"] = req.path.strip()
+    if req.description is not None:
+        payload["description"] = req.description.strip()
+    if req.auth_mode is not None:
+        payload["auth_mode"] = req.auth_mode.strip() or "token"
+    if req.is_enabled is not None:
+        payload["is_enabled"] = req.is_enabled
+    _update_api_module(module_id, payload)
+    fresh = _get_api_module(module_id)
+    return {"ok": True, "item": _public_api_module(fresh)}
+
+
+@app.delete("/admin/api/modules/{module_id}")
+def admin_delete_api_module(module_id: int, _: Dict[str, Any] = Depends(require_admin)):
+    module = _get_api_module(module_id)
+    if not module:
+        raise HTTPException(status_code=404, detail="API 模块不存在")
+    _delete_api_module(module_id)
+    return {"ok": True}
+
+
+@app.get("/admin/api/keys")
+def admin_list_api_keys(_: Dict[str, Any] = Depends(require_admin)):
+    return {"items": _list_api_keys()}
+
+
+@app.post("/admin/api/keys")
+def admin_create_api_key(req: CreateApiKeyRequest, _: Dict[str, Any] = Depends(require_admin)):
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="密钥名称不能为空")
+    key_id = _create_api_key(
+        name=name,
+        description=(req.description or "").strip(),
+        allowed_modules=req.allowed_modules or [],
+        is_active=req.is_active,
+        expires_at=req.expires_at,
+    )
+    created = _get_api_key(key_id)
+    return {"ok": True, "item": _public_api_key(created)}
+
+
+@app.put("/admin/api/keys/{key_id}")
+def admin_update_api_key(key_id: int, req: UpdateApiKeyRequest, _: Dict[str, Any] = Depends(require_admin)):
+    api_key = _get_api_key(key_id)
+    if not api_key:
+        raise HTTPException(status_code=404, detail="API 密钥不存在")
+    payload: Dict[str, Any] = {}
+    if req.name is not None:
+        payload["name"] = req.name.strip()
+    if req.description is not None:
+        payload["description"] = req.description.strip()
+    if req.allowed_modules is not None:
+        payload["allowed_modules"] = req.allowed_modules
+    if req.is_active is not None:
+        payload["is_active"] = req.is_active
+    if req.expires_at is not None:
+        payload["expires_at"] = req.expires_at
+    _update_api_key(key_id, payload)
+    fresh = _get_api_key(key_id)
+    return {"ok": True, "item": _public_api_key(fresh)}
+
+
+@app.delete("/admin/api/keys/{key_id}")
+def admin_delete_api_key(key_id: int, _: Dict[str, Any] = Depends(require_admin)):
+    api_key = _get_api_key(key_id)
+    if not api_key:
+        raise HTTPException(status_code=404, detail="API 密钥不存在")
+    _delete_api_key(key_id)
+    return {"ok": True}
+
+
+@app.get("/admin/openapi/clients")
+def admin_list_openapi_clients(_: Dict[str, Any] = Depends(require_admin)):
+    return {"items": _list_openapi_clients()}
+
+
+@app.post("/admin/openapi/clients")
+def admin_create_openapi_client(req: CreateOpenApiClientRequest, _: Dict[str, Any] = Depends(require_admin)):
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="调用方名称不能为空")
+    status = (req.status or "active").strip().lower()
+    if status not in {"active", "inactive"}:
+        raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
+    client_id = _create_openapi_client(name, (req.remark or "").strip(), status)
+    row = _get_openapi_client(client_id)
+    return {"ok": True, "item": _public_openapi_client(row)}
+
+
+@app.put("/admin/openapi/clients/{client_id}")
+def admin_update_openapi_client(client_id: int, req: UpdateOpenApiClientRequest, _: Dict[str, Any] = Depends(require_admin)):
+    row = _get_openapi_client(client_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="调用方不存在")
+    payload: Dict[str, Any] = {}
+    if req.name is not None:
+        payload["name"] = req.name.strip()
+    if req.remark is not None:
+        payload["remark"] = req.remark.strip()
+    if req.status is not None:
+        payload["status"] = req.status.strip().lower()
+        if payload["status"] not in {"active", "inactive"}:
+            raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
+    _update_openapi_client(client_id, payload)
+    fresh = _get_openapi_client(client_id)
+    return {"ok": True, "item": _public_openapi_client(fresh)}
+
+
+@app.delete("/admin/openapi/clients/{client_id}")
+def admin_delete_openapi_client(client_id: int, _: Dict[str, Any] = Depends(require_admin)):
+    row = _get_openapi_client(client_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="调用方不存在")
+    _delete_openapi_client(client_id)
+    return {"ok": True}
+
+
+@app.get("/admin/openapi/modules")
+def admin_list_openapi_modules(_: Dict[str, Any] = Depends(require_admin)):
+    return {"items": _list_openapi_modules()}
+
+
+@app.get("/admin/openapi/keys")
+def admin_list_openapi_keys(_: Dict[str, Any] = Depends(require_admin)):
+    return {"items": _list_openapi_keys()}
+
+
+@app.post("/admin/openapi/keys")
+def admin_create_openapi_key(req: CreateOpenApiKeyRequest, _: Dict[str, Any] = Depends(require_admin)):
+    if not _get_openapi_client(req.client_id):
+        raise HTTPException(status_code=404, detail="调用方不存在")
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="密钥名称不能为空")
+    status = (req.status or "active").strip().lower()
+    if status not in {"active", "inactive"}:
+        raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
+    key_id, plain_secret = _create_openapi_key(req.client_id, name, req.allowed_modules or [], status, req.expires_at)
+    row = _get_openapi_key_row(key_id)
+    return {"ok": True, "item": _public_openapi_key(row, include_secret=True, plain_secret=plain_secret)}
+
+
+@app.put("/admin/openapi/keys/{key_id}")
+def admin_update_openapi_key(key_id: int, req: UpdateOpenApiKeyRequest, _: Dict[str, Any] = Depends(require_admin)):
+    row = _get_openapi_key_row(key_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="API Key 不存在")
+    payload: Dict[str, Any] = {}
+    if req.client_id is not None:
+        if not _get_openapi_client(req.client_id):
+            raise HTTPException(status_code=404, detail="调用方不存在")
+        payload["client_id"] = req.client_id
+    if req.name is not None:
+        payload["name"] = req.name.strip()
+    if req.allowed_modules is not None:
+        payload["allowed_modules"] = req.allowed_modules
+    if req.status is not None:
+        payload["status"] = req.status.strip().lower()
+        if payload["status"] not in {"active", "inactive"}:
+            raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
+    if req.expires_at is not None:
+        payload["expires_at"] = req.expires_at
+    _update_openapi_key(key_id, payload)
+    fresh = _get_openapi_key_row(key_id)
+    return {"ok": True, "item": _public_openapi_key(fresh)}
+
+
+@app.delete("/admin/openapi/keys/{key_id}")
+def admin_delete_openapi_key(key_id: int, _: Dict[str, Any] = Depends(require_admin)):
+    row = _get_openapi_key_row(key_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="API Key 不存在")
+    _delete_openapi_key(key_id)
+    return {"ok": True}
+
+
+@app.get("/admin/openapi/logs")
+def admin_list_openapi_logs(
+        limit: int = Query(50, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+        client_id: int = Query(0, ge=0),
+        key_id: int = Query(0, ge=0),
+        module_code: str = Query(""),
+        status_code: int = Query(0, ge=0),
+        _: Dict[str, Any] = Depends(require_admin),
+):
+    return _list_openapi_access_logs(limit=limit, offset=offset, client_id=client_id, key_id=key_id, module_code=(module_code or "").strip(), status_code=status_code)
+
+
 _init_auth_db()
 _ensure_seed_admin()
+_seed_api_modules()
+_seed_openapi_modules()
 
 
 
@@ -1701,6 +3034,148 @@ def proxy_list_songs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0
 @app.get("/proxy/songs/{task_id}")
 def proxy_song_detail(task_id: str, _: str = Depends(verify_token)):
     return _refresh_song_task(task_id, allow_download=True)
+
+
+def _openapi_job_parts(job_id: str) -> Tuple[str, str]:
+    prefix, sep, raw_id = str(job_id or "").partition(":")
+    if not sep or not prefix or not raw_id:
+        raise HTTPException(status_code=400, detail="非法 job_id")
+    return prefix, raw_id
+
+
+def _openapi_song_payload(task: Dict[str, Any]) -> Dict[str, Any]:
+    task_id = str(task.get("task_id") or "")
+    files = task.get("local_files") or task.get("output_files") or {}
+    transformed_files: Dict[str, Any] = {}
+    for key, info in files.items():
+        if not isinstance(info, dict):
+            continue
+        filename = str(info.get("filename") or "")
+        transformed_files[key] = {
+            "filename": filename,
+            "download_url": f"/openapi/v1/files/song/{task_id}/{filename}" if filename else "",
+            "media_type": info.get("media_type") or "",
+            "size": info.get("size") or 0,
+        }
+    return {
+        "job_id": f"song:{task_id}",
+        "task_id": task_id,
+        "job_type": "song",
+        "status": task.get("status"),
+        "progress": task.get("progress"),
+        "message": task.get("message"),
+        "created_at": task.get("created_at"),
+        "updated_at": task.get("updated_at"),
+        "song_name": task.get("song_name"),
+        "result": {
+            "files": transformed_files,
+            "poll_url": f"/openapi/v1/jobs/song:{task_id}",
+            "result_url": f"/openapi/v1/jobs/song:{task_id}/result",
+        },
+    }
+
+
+@app.post("/openapi/v1/tts")
+def openapi_tts(req: OpenApiTtsRequest, _: Dict[str, Any] = Depends(require_openapi_key("tts"))):
+    spk_id = (req.spk_id or "").strip()
+    text = (req.text or "").strip()
+    if not spk_id or not text:
+        raise HTTPException(status_code=400, detail="spk_id 和 text 不能为空")
+    prompt_bytes, prompt_text, _ = _get_ref_cached(spk_id)
+    resp = None
+    try:
+        resp = _cosyvoice_post(io.BytesIO(prompt_bytes), text, prompt_text, stream=True)
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=resp.text[:500] or "TTS service error")
+        pcm = b"".join(resp.iter_content(1024))
+        pcm_np = np.frombuffer(pcm, dtype=np.int16)
+        wav_buf = io.BytesIO()
+        sf.write(wav_buf, pcm_np, samplerate=COSYVOICE_OUT_SR, format="WAV", subtype="PCM_16")
+        audio_b64 = base64.b64encode(wav_buf.getvalue()).decode("ascii")
+        return {
+            "ok": True,
+            "module": "tts",
+            "spk_id": spk_id,
+            "sample_rate": COSYVOICE_OUT_SR,
+            "audio_format": "wav",
+            "audio_base64": audio_b64,
+        }
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+@app.post("/openapi/v1/chat")
+def openapi_chat(req: OpenApiChatRequest, api_key: Dict[str, Any] = Depends(require_openapi_key("chat"))):
+    message = (req.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="message 不能为空")
+    data = _dify_call_blocking(
+        message=message,
+        system_prompt=req.system_prompt or "",
+        conversation_id=req.conversation_id,
+        user_id=(req.user_id or f"openapi-client-{api_key['client_id']}").strip(),
+    )
+    return {
+        "ok": True,
+        "module": "chat",
+        "answer": data.get("answer") or data.get("output") or "",
+        "conversation_id": data.get("conversation_id") or req.conversation_id,
+        "raw": data,
+    }
+
+
+@app.post("/openapi/v1/song/jobs")
+def openapi_create_song_job(
+        req: OpenApiSongJobRequest,
+        background_tasks: BackgroundTasks,
+        _: Dict[str, Any] = Depends(require_openapi_key("song_jobs")),
+):
+    task = proxy_generate_song(
+        body=req.dict(exclude_none=True),
+        background_tasks=background_tasks,
+        _=None,
+    )
+    return _openapi_song_payload(task)
+
+
+@app.get("/openapi/v1/jobs/{job_id}")
+def openapi_job_status(job_id: str, _: Dict[str, Any] = Depends(require_openapi_key("jobs_read"))):
+    job_type, raw_id = _openapi_job_parts(job_id)
+    if job_type == "song":
+        return _openapi_song_payload(_refresh_song_task(raw_id, allow_download=True))
+    raise HTTPException(status_code=404, detail="暂不支持的 job 类型")
+
+
+@app.get("/openapi/v1/jobs/{job_id}/result")
+def openapi_job_result(job_id: str, _: Dict[str, Any] = Depends(require_openapi_key("jobs_read"))):
+    job_type, raw_id = _openapi_job_parts(job_id)
+    if job_type == "song":
+        task = _refresh_song_task(raw_id, allow_download=True)
+        if str(task.get("status") or "").lower() != "completed":
+            raise HTTPException(status_code=409, detail="任务尚未完成")
+        return _openapi_song_payload(task)
+    raise HTTPException(status_code=404, detail="暂不支持的 job 类型")
+
+
+@app.get("/openapi/v1/files/{task_kind}/{task_id}/{filename}")
+def openapi_download_file(task_kind: str, task_id: str, filename: str, _: Dict[str, Any] = Depends(require_openapi_key("jobs_read"))):
+    base_dir = {
+        "song": SONG_DOWNLOAD_DIR,
+    }.get(task_kind)
+    if not base_dir:
+        raise HTTPException(status_code=404, detail="未知文件类型")
+    safe_name = os.path.basename(filename)
+    file_path = os.path.abspath(os.path.join(base_dir, task_id, safe_name))
+    task_root = os.path.abspath(os.path.join(base_dir, task_id))
+    if not file_path.startswith(task_root):
+        raise HTTPException(status_code=400, detail="非法文件路径")
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    media_type, _guess = mimetypes.guess_type(file_path)
+    return FileResponse(file_path, media_type=media_type or "application/octet-stream", filename=safe_name)
 
 
 @app.post("/proxy/generate_space_only")
