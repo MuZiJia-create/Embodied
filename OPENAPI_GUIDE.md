@@ -1,11 +1,11 @@
-# OpenAPI Guide
+# XEmbodied Open Platform Guide
 
 ## 1. 概述
 
 本平台已提供一套面向第三方的开放接口，统一前缀为：
 
 ```text
-/openapi/v1
+/xembodied/v1
 ```
 
 第三方系统不应直接调用控制台内部接口，例如：
@@ -17,6 +17,11 @@
 
 这些接口保留给平台自身前端控制台使用。  
 第三方接入时，应使用管理员在后台签发的 `API Key` 调用开放接口。
+
+如果你当前是在本机做联调，建议先阅读：
+
+- [LOCAL_XEMBODIED_TEST_MANUAL.md](LOCAL_XEMBODIED_TEST_MANUAL.md)
+- [XEMBODIED_DEBUG_CHECKLIST.md](XEMBODIED_DEBUG_CHECKLIST.md)
 
 ## 2. 接入前准备
 
@@ -60,7 +65,7 @@ X-API-Key: emb_live_xxxxxxxxx
 ### 示例
 
 ```bash
-curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
+curl -X POST "http://127.0.0.1:7000/xembodied/v1/chat" \
   -H "Authorization: Bearer emb_live_your_key" \
   -H "Content-Type: application/json" \
   -d '{"message":"你好"}'
@@ -82,7 +87,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 
 ### 5.1 文本转语音
 
-`POST /openapi/v1/tts`
+`POST /xembodied/v1/tts`
 
 #### 请求体
 
@@ -113,7 +118,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 
 ### 5.2 文本问答
 
-`POST /openapi/v1/chat`
+`POST /xembodied/v1/chat`
 
 #### 请求体
 
@@ -148,7 +153,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 
 ### 5.3 提交歌曲生成任务
 
-`POST /openapi/v1/song/jobs`
+`POST /xembodied/v1/song/jobs`
 
 #### 请求体
 
@@ -177,8 +182,8 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
   "song_name": "demo_song",
   "result": {
     "files": {},
-    "poll_url": "/openapi/v1/jobs/song:1b2c3d4e5f6a",
-    "result_url": "/openapi/v1/jobs/song:1b2c3d4e5f6a/result"
+    "poll_url": "/xembodied/v1/jobs/song:1b2c3d4e5f6a",
+    "result_url": "/xembodied/v1/jobs/song:1b2c3d4e5f6a/result"
   }
 }
 ```
@@ -190,7 +195,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 
 ### 5.4 查询任务状态
 
-`GET /openapi/v1/jobs/{job_id}`
+`GET /xembodied/v1/jobs/{job_id}`
 
 当前支持：
 
@@ -211,8 +216,8 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
   "song_name": "demo_song",
   "result": {
     "files": {},
-    "poll_url": "/openapi/v1/jobs/song:1b2c3d4e5f6a",
-    "result_url": "/openapi/v1/jobs/song:1b2c3d4e5f6a/result"
+    "poll_url": "/xembodied/v1/jobs/song:1b2c3d4e5f6a",
+    "result_url": "/xembodied/v1/jobs/song:1b2c3d4e5f6a/result"
   }
 }
 ```
@@ -226,7 +231,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 
 ### 5.5 获取任务结果
 
-`GET /openapi/v1/jobs/{job_id}/result`
+`GET /xembodied/v1/jobs/{job_id}/result`
 
 当任务未完成时，会返回：
 
@@ -249,20 +254,20 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
     "files": {
       "song": {
         "filename": "demo_song.flac",
-        "download_url": "/openapi/v1/files/song/1b2c3d4e5f6a/demo_song.flac",
+        "download_url": "/xembodied/v1/files/song/1b2c3d4e5f6a/demo_song.flac",
         "media_type": "audio/flac",
         "size": 1234567
       }
     },
-    "poll_url": "/openapi/v1/jobs/song:1b2c3d4e5f6a",
-    "result_url": "/openapi/v1/jobs/song:1b2c3d4e5f6a/result"
+    "poll_url": "/xembodied/v1/jobs/song:1b2c3d4e5f6a",
+    "result_url": "/xembodied/v1/jobs/song:1b2c3d4e5f6a/result"
   }
 }
 ```
 
 ### 5.6 下载结果文件
 
-`GET /openapi/v1/files/{task_kind}/{task_id}/{filename}`
+`GET /xembodied/v1/files/{task_kind}/{task_id}/{filename}`
 
 当前支持：
 
@@ -271,7 +276,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 示例：
 
 ```text
-/openapi/v1/files/song/1b2c3d4e5f6a/demo_song.flac
+/xembodied/v1/files/song/1b2c3d4e5f6a/demo_song.flac
 ```
 
 下载文件时同样需要带 `API Key`。
@@ -281,7 +286,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 ### 6.1 TTS
 
 ```bash
-curl -X POST "http://127.0.0.1:7000/openapi/v1/tts" \
+curl -X POST "http://127.0.0.1:7000/xembodied/v1/tts" \
   -H "Authorization: Bearer emb_live_your_key" \
   -H "Content-Type: application/json" \
   -d '{
@@ -293,7 +298,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/tts" \
 ### 6.2 Chat
 
 ```bash
-curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
+curl -X POST "http://127.0.0.1:7000/xembodied/v1/chat" \
   -H "Authorization: Bearer emb_live_your_key" \
   -H "Content-Type: application/json" \
   -d '{
@@ -305,7 +310,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/chat" \
 ### 6.3 Song Job
 
 ```bash
-curl -X POST "http://127.0.0.1:7000/openapi/v1/song/jobs" \
+curl -X POST "http://127.0.0.1:7000/xembodied/v1/song/jobs" \
   -H "Authorization: Bearer emb_live_your_key" \
   -H "Content-Type: application/json" \
   -d '{
@@ -319,7 +324,7 @@ curl -X POST "http://127.0.0.1:7000/openapi/v1/song/jobs" \
 ### 6.4 Poll Job
 
 ```bash
-curl -X GET "http://127.0.0.1:7000/openapi/v1/jobs/song:1b2c3d4e5f6a" \
+curl -X GET "http://127.0.0.1:7000/xembodied/v1/jobs/song:1b2c3d4e5f6a" \
   -H "Authorization: Bearer emb_live_your_key"
 ```
 
@@ -334,7 +339,7 @@ BASE_URL = "http://127.0.0.1:7000"
 API_KEY = "emb_live_your_key"
 
 resp = requests.post(
-    f"{BASE_URL}/openapi/v1/chat",
+    f"{BASE_URL}/xembodied/v1/chat",
     headers={
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json",
@@ -361,7 +366,7 @@ BASE_URL = "http://127.0.0.1:7000"
 API_KEY = "emb_live_your_key"
 
 resp = requests.post(
-    f"{BASE_URL}/openapi/v1/tts",
+    f"{BASE_URL}/xembodied/v1/tts",
     headers={
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json",
@@ -392,7 +397,7 @@ API_KEY = "emb_live_your_key"
 HEADERS = {"Authorization": f"Bearer {API_KEY}"}
 
 create_resp = requests.post(
-    f"{BASE_URL}/openapi/v1/song/jobs",
+    f"{BASE_URL}/xembodied/v1/song/jobs",
     headers={**HEADERS, "Content-Type": "application/json"},
     json={
         "tags": "pop, upbeat, female vocal",
@@ -407,14 +412,14 @@ job = create_resp.json()
 job_id = job["job_id"]
 
 while True:
-    poll_resp = requests.get(f"{BASE_URL}/openapi/v1/jobs/{job_id}", headers=HEADERS, timeout=60)
+    poll_resp = requests.get(f"{BASE_URL}/xembodied/v1/jobs/{job_id}", headers=HEADERS, timeout=60)
     poll_resp.raise_for_status()
     status_data = poll_resp.json()
     status = status_data["status"]
     print("status =", status, "progress =", status_data.get("progress"))
 
     if status == "completed":
-        result = requests.get(f"{BASE_URL}/openapi/v1/jobs/{job_id}/result", headers=HEADERS, timeout=60).json()
+        result = requests.get(f"{BASE_URL}/xembodied/v1/jobs/{job_id}/result", headers=HEADERS, timeout=60).json()
         song_info = result["result"]["files"]["song"]
         download_url = song_info["download_url"]
 
@@ -437,7 +442,7 @@ const API_KEY = "emb_live_your_key";
 const BASE_URL = "http://127.0.0.1:7000";
 
 async function callChat() {
-  const resp = await fetch(`${BASE_URL}/openapi/v1/chat`, {
+  const resp = await fetch(`${BASE_URL}/xembodied/v1/chat`, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${API_KEY}`,
@@ -484,13 +489,13 @@ async function callChat() {
 文档里的 `download_url` 可能是相对路径，例如：
 
 ```text
-/openapi/v1/files/song/xxx/demo.flac
+/xembodied/v1/files/song/xxx/demo.flac
 ```
 
 调用方应自行拼接完整地址，例如：
 
 ```text
-http://127.0.0.1:7000/openapi/v1/files/song/xxx/demo.flac
+http://127.0.0.1:7000/xembodied/v1/files/song/xxx/demo.flac
 ```
 
 ## 10. 当前版本说明

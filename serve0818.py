@@ -542,10 +542,10 @@ SYSTEM_API_MODULES: List[Dict[str, Any]] = [
 ]
 
 OPENAPI_SERVICE_MODULES: List[Dict[str, Any]] = [
-    {"code": "tts", "name": "语音合成", "category": "voice", "method": "POST", "path": "/openapi/v1/tts", "description": "第三方调用文本转语音。", "is_async": 0},
-    {"code": "chat", "name": "文本对话", "category": "chat", "method": "POST", "path": "/openapi/v1/chat", "description": "第三方调用阻塞式文本问答。", "is_async": 0},
-    {"code": "song_jobs", "name": "歌曲生成任务", "category": "music", "method": "POST", "path": "/openapi/v1/song/jobs", "description": "提交歌曲生成异步任务。", "is_async": 1},
-    {"code": "jobs_read", "name": "任务状态查询", "category": "jobs", "method": "GET", "path": "/openapi/v1/jobs/{job_id}", "description": "查询开放平台异步任务状态与结果。", "is_async": 1},
+    {"code": "tts", "name": "语音合成", "category": "voice", "method": "POST", "path": "/xembodied/v1/tts", "description": "第三方调用文本转语音。", "is_async": 0},
+    {"code": "chat", "name": "文本对话", "category": "chat", "method": "POST", "path": "/xembodied/v1/chat", "description": "第三方调用阻塞式文本问答。", "is_async": 0},
+    {"code": "song_jobs", "name": "歌曲生成任务", "category": "music", "method": "POST", "path": "/xembodied/v1/song/jobs", "description": "提交歌曲生成异步任务。", "is_async": 1},
+    {"code": "jobs_read", "name": "任务状态查询", "category": "jobs", "method": "GET", "path": "/xembodied/v1/jobs/{job_id}", "description": "查询开放平台异步任务状态与结果。", "is_async": 1},
 ]
 
 
@@ -1727,7 +1727,7 @@ def require_openapi_key(module_code: str):
 
 @app.middleware("http")
 async def openapi_access_log_middleware(request: Request, call_next):
-    if not request.url.path.startswith("/openapi/v1"):
+    if not request.url.path.startswith("/xembodied/v1"):
         return await call_next(request)
     started = time.time()
     response = None
@@ -3053,7 +3053,7 @@ def _openapi_song_payload(task: Dict[str, Any]) -> Dict[str, Any]:
         filename = str(info.get("filename") or "")
         transformed_files[key] = {
             "filename": filename,
-            "download_url": f"/openapi/v1/files/song/{task_id}/{filename}" if filename else "",
+            "download_url": f"/xembodied/v1/files/song/{task_id}/{filename}" if filename else "",
             "media_type": info.get("media_type") or "",
             "size": info.get("size") or 0,
         }
@@ -3069,13 +3069,13 @@ def _openapi_song_payload(task: Dict[str, Any]) -> Dict[str, Any]:
         "song_name": task.get("song_name"),
         "result": {
             "files": transformed_files,
-            "poll_url": f"/openapi/v1/jobs/song:{task_id}",
-            "result_url": f"/openapi/v1/jobs/song:{task_id}/result",
+            "poll_url": f"/xembodied/v1/jobs/song:{task_id}",
+            "result_url": f"/xembodied/v1/jobs/song:{task_id}/result",
         },
     }
 
 
-@app.post("/openapi/v1/tts")
+@app.post("/xembodied/v1/tts")
 def openapi_tts(req: OpenApiTtsRequest, _: Dict[str, Any] = Depends(require_openapi_key("tts"))):
     spk_id = (req.spk_id or "").strip()
     text = (req.text or "").strip()
@@ -3107,7 +3107,7 @@ def openapi_tts(req: OpenApiTtsRequest, _: Dict[str, Any] = Depends(require_open
             pass
 
 
-@app.post("/openapi/v1/chat")
+@app.post("/xembodied/v1/chat")
 def openapi_chat(req: OpenApiChatRequest, api_key: Dict[str, Any] = Depends(require_openapi_key("chat"))):
     message = (req.message or "").strip()
     if not message:
@@ -3127,7 +3127,7 @@ def openapi_chat(req: OpenApiChatRequest, api_key: Dict[str, Any] = Depends(requ
     }
 
 
-@app.post("/openapi/v1/song/jobs")
+@app.post("/xembodied/v1/song/jobs")
 def openapi_create_song_job(
         req: OpenApiSongJobRequest,
         background_tasks: BackgroundTasks,
@@ -3141,7 +3141,7 @@ def openapi_create_song_job(
     return _openapi_song_payload(task)
 
 
-@app.get("/openapi/v1/jobs/{job_id}")
+@app.get("/xembodied/v1/jobs/{job_id}")
 def openapi_job_status(job_id: str, _: Dict[str, Any] = Depends(require_openapi_key("jobs_read"))):
     job_type, raw_id = _openapi_job_parts(job_id)
     if job_type == "song":
@@ -3149,7 +3149,7 @@ def openapi_job_status(job_id: str, _: Dict[str, Any] = Depends(require_openapi_
     raise HTTPException(status_code=404, detail="暂不支持的 job 类型")
 
 
-@app.get("/openapi/v1/jobs/{job_id}/result")
+@app.get("/xembodied/v1/jobs/{job_id}/result")
 def openapi_job_result(job_id: str, _: Dict[str, Any] = Depends(require_openapi_key("jobs_read"))):
     job_type, raw_id = _openapi_job_parts(job_id)
     if job_type == "song":
@@ -3160,7 +3160,7 @@ def openapi_job_result(job_id: str, _: Dict[str, Any] = Depends(require_openapi_
     raise HTTPException(status_code=404, detail="暂不支持的 job 类型")
 
 
-@app.get("/openapi/v1/files/{task_kind}/{task_id}/{filename}")
+@app.get("/xembodied/v1/files/{task_kind}/{task_id}/{filename}")
 def openapi_download_file(task_kind: str, task_id: str, filename: str, _: Dict[str, Any] = Depends(require_openapi_key("jobs_read"))):
     base_dir = {
         "song": SONG_DOWNLOAD_DIR,
