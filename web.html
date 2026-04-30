@@ -814,6 +814,11 @@ Content-Type: application/json
                                             <option value="0">禁用</option>
                                         </select>
                                     </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">到期时间</label>
+                                        <input type="datetime-local" id="admin_new_expires_at" class="dream-input" />
+                                        <div class="text-xs text-slate-500 mt-2">留空表示永久有效</div>
+                                    </div>
                                     <button id="btn-admin-create-user" class="btn-dream w-full justify-center"><i class="fa-solid fa-user-check"></i> 创建用户</button>
                                 </div>
                             </div>
@@ -1777,6 +1782,7 @@ Content-Type: application/json
             if (status === 401) return msg || `${action}失败：登录状态已失效，请重新登录`;
             if (status === 403) {
                 if (msg.includes('不能禁用当前登录管理员')) return '不能禁用当前登录的管理员账号';
+                if (msg.includes('账号已过期')) return '账号已过期，请联系管理员调整有效期';
                 return msg || `${action}失败：你没有权限访问该资源`;
             }
             if (status === 400) return msg || `${action}失败：请求参数不合法`;
@@ -1793,6 +1799,30 @@ Content-Type: application/json
                 role: document.getElementById('admin_role_filter')?.value || 'all',
                 status: document.getElementById('admin_status_filter')?.value || 'all'
             };
+        }
+
+        function toDatetimeLocalValue(ts) {
+            if (!ts) return '';
+            const dt = new Date(Number(ts) * 1000);
+            if (Number.isNaN(dt.getTime())) return '';
+            const pad = n => String(n).padStart(2, '0');
+            return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+        }
+
+        function fromDatetimeLocalValue(value) {
+            const raw = String(value || '').trim();
+            if (!raw) return null;
+            const ms = new Date(raw).getTime();
+            if (Number.isNaN(ms)) return NaN;
+            return Math.floor(ms / 1000);
+        }
+
+        function formatAccountExpireLabel(ts) {
+            if (!ts) return '不过期';
+            const seconds = Number(ts);
+            if (!Number.isFinite(seconds)) return '格式异常';
+            const expired = seconds * 1000 <= Date.now();
+            return `${formatAdminTime(seconds)}${expired ? '（已过期）' : ''}`;
         }
 
         function filterAdminUsers(items = []) {
@@ -1831,15 +1861,17 @@ Content-Type: application/json
                             <div class="mt-2 flex gap-2 flex-wrap">
                                 <span class="mini-chip">${user.role === 'admin' ? '管理员' : '普通用户'}</span>
                                 <span class="mini-chip">${user.is_active ? '已启用' : '已禁用'}</span>
+                                <span class="mini-chip">${user.account_expires_at && user.account_expires_at * 1000 <= Date.now() ? '已过期' : '有效中'}</span>
                                 <span class="mini-chip">ID ${user.id}</span>
                             </div>
                         </div>
                         <div class="text-sm text-slate-400 space-y-1">
                             <div>创建时间：${formatAdminTime(user.created_at)}</div>
                             <div>最近登录：${formatAdminTime(user.last_login_at)}</div>
+                            <div>到期时间：${formatAccountExpireLabel(user.account_expires_at)}</div>
                         </div>
                     </div>
-                    <div class="grid grid-cols-1 xl:grid-cols-4 gap-4 items-end">
+                    <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 items-end">
                         <div>
                             <label class="block text-sm text-slate-400 mb-2">角色</label>
                             <select class="dream-input admin-role-select" data-user-id="${user.id}">
@@ -1853,6 +1885,11 @@ Content-Type: application/json
                                 <option value="1" ${user.is_active ? 'selected' : ''}>启用</option>
                                 <option value="0" ${!user.is_active ? 'selected' : ''}>禁用</option>
                             </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-2">到期时间</label>
+                            <input type="datetime-local" class="dream-input admin-expire-input" data-user-id="${user.id}" value="${toDatetimeLocalValue(user.account_expires_at)}" />
+                            <div class="text-xs text-slate-500 mt-2">留空表示永久有效</div>
                         </div>
                         <div class="xl:col-span-2">
                             <label class="block text-sm text-slate-400 mb-2">重置密码</label>
@@ -1900,18 +1937,20 @@ Content-Type: application/json
             const password = document.getElementById('admin_new_password')?.value || '';
             const role = document.getElementById('admin_new_role')?.value || 'user';
             const isActive = (document.getElementById('admin_new_active')?.value || '1') === '1';
+            const expiresAt = fromDatetimeLocalValue(document.getElementById('admin_new_expires_at')?.value || '');
             if (!username) return showToast('请输入用户名');
             if (!isValidAdminUsername(username)) return showToast('用户名需为 3-32 位，可包含字母、数字、点、下划线或短横线');
             if (!password) return showToast('请输入初始密码');
             if (!isValidAdminPassword(password)) return showToast('初始密码至少需要 6 位');
             if (!['user', 'admin'].includes(role)) return showToast('用户角色不合法，请重新选择');
+            if (Number.isNaN(expiresAt)) return showToast('账号到期时间格式不正确');
             const btn = document.getElementById('btn-admin-create-user');
             if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 创建中...';
             try {
                 const resp = await fetch('/admin/users', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-                    body: JSON.stringify({ username, password, role, is_active: isActive })
+                    body: JSON.stringify({ username, password, role, is_active: isActive, account_expires_at: expiresAt })
                 });
                 const parsed = await parseAdminResponse(resp);
                 if (!parsed.ok) throw new Error(adminErrorMessage('创建用户', parsed.status, parsed.message));
@@ -1921,6 +1960,7 @@ Content-Type: application/json
                 document.getElementById('admin_new_password').value = '';
                 document.getElementById('admin_new_role').value = 'user';
                 document.getElementById('admin_new_active').value = '1';
+                document.getElementById('admin_new_expires_at').value = '';
                 await loadAdminUsers();
             } catch (err) {
                 if (err instanceof TypeError) {
@@ -1937,18 +1977,22 @@ Content-Type: application/json
             if (!isAdmin()) return showToast('只有管理员可以更新用户');
             const roleEl = document.querySelector(`.admin-role-select[data-user-id="${userId}"]`);
             const activeEl = document.querySelector(`.admin-active-select[data-user-id="${userId}"]`);
+            const expireEl = document.querySelector(`.admin-expire-input[data-user-id="${userId}"]`);
             const passwordEl = document.querySelector(`.admin-password-input[data-user-id="${userId}"]`);
             const saveBtn = document.querySelector(`.admin-save-user[data-user-id="${userId}"]`);
-            if (!roleEl || !activeEl || !passwordEl || !saveBtn) return;
+            if (!roleEl || !activeEl || !expireEl || !passwordEl || !saveBtn) return;
             const userCard = saveBtn.closest('.rounded-2xl');
             const username = userCard?.querySelector('.text-lg')?.textContent?.trim() || userId;
             if (!['user', 'admin'].includes(roleEl.value)) return showToast('用户角色不合法，请重新选择');
             if (passwordEl.value.trim() && !isValidAdminPassword(passwordEl.value.trim())) {
                 return showToast(`用户 ${username} 的新密码至少需要 6 位`);
             }
+            const expiresAt = fromDatetimeLocalValue(expireEl.value);
+            if (Number.isNaN(expiresAt)) return showToast(`用户 ${username} 的到期时间格式不正确`);
             const payload = {
                 role: roleEl.value,
-                is_active: activeEl.value === '1'
+                is_active: activeEl.value === '1',
+                account_expires_at: expiresAt
             };
             if (passwordEl.value.trim()) payload.password = passwordEl.value.trim();
             saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 保存中...';

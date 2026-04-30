@@ -415,12 +415,14 @@ class CreateUserRequest(BaseModel):
     password: str
     role: str = "user"
     is_active: bool = True
+    account_expires_at: Optional[int] = None
 
 
 class UpdateUserRequest(BaseModel):
     role: Optional[str] = None
     password: Optional[str] = None
     is_active: Optional[bool] = None
+    account_expires_at: Optional[int] = None
 
 
 class CreateApiModuleRequest(BaseModel):
@@ -612,6 +614,7 @@ def _public_user(row: sqlite3.Row) -> Dict[str, Any]:
         "username": row["username"],
         "role": row["role"],
         "is_active": bool(row["is_active"]),
+        "account_expires_at": row["account_expires_at"],
     }
 
 
@@ -620,7 +623,7 @@ def _get_user_by_username(username: str) -> Optional[sqlite3.Row]:
         conn = _auth_conn()
         try:
             return conn.execute(
-                "SELECT id, username, password_hash, role, is_active FROM users WHERE username = ?",
+                "SELECT id, username, password_hash, role, is_active, account_expires_at FROM users WHERE username = ?",
                 (username,),
             ).fetchone()
         finally:
@@ -632,7 +635,7 @@ def _get_user_by_id(user_id: int) -> Optional[sqlite3.Row]:
         conn = _auth_conn()
         try:
             return conn.execute(
-                "SELECT id, username, password_hash, role, is_active FROM users WHERE id = ?",
+                "SELECT id, username, password_hash, role, is_active, account_expires_at FROM users WHERE id = ?",
                 (user_id,),
             ).fetchone()
         finally:
@@ -645,7 +648,7 @@ def _list_users() -> List[Dict[str, Any]]:
         try:
             rows = conn.execute(
                 """
-                SELECT id, username, role, is_active, created_at, updated_at, last_login_at
+                SELECT id, username, role, is_active, account_expires_at, created_at, updated_at, last_login_at
                 FROM users
                 ORDER BY id ASC
                 """
@@ -656,6 +659,7 @@ def _list_users() -> List[Dict[str, Any]]:
                     "username": row["username"],
                     "role": row["role"],
                     "is_active": bool(row["is_active"]),
+                    "account_expires_at": row["account_expires_at"],
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
                     "last_login_at": row["last_login_at"],
@@ -667,28 +671,69 @@ def _list_users() -> List[Dict[str, Any]]:
 
 
 def _count_active_admins() -> int:
+    now = int(time.time())
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
             row = conn.execute(
-                "SELECT COUNT(1) AS c FROM users WHERE role = 'admin' AND is_active = 1"
+                """
+                SELECT COUNT(1) AS c
+                FROM users
+                WHERE role = 'admin'
+                  AND is_active = 1
+                  AND (account_expires_at IS NULL OR account_expires_at > ?)
+                """,
+                (now,),
             ).fetchone()
             return int(row["c"] or 0)
         finally:
             conn.close()
 
 
-def _create_user(username: str, password: str, role: str = "user", is_active: bool = True) -> int:
+_USER_EXPIRY_UNSET = object()
+
+
+def _normalize_user_account_expires_at(expires_at: Optional[int]) -> Optional[int]:
+    if expires_at in (None, ""):
+        return None
+    try:
+        value = int(expires_at)
+    except Exception:
+        raise HTTPException(status_code=400, detail="账号到期时间格式不正确")
+    if value <= 0:
+        raise HTTPException(status_code=400, detail="账号到期时间必须为正整数时间戳")
+    return value
+
+
+def _is_user_expired(user_row: sqlite3.Row, now_ts: Optional[int] = None) -> bool:
+    expires_at = user_row["account_expires_at"]
+    if expires_at in (None, ""):
+        return False
+    now = int(time.time()) if now_ts is None else int(now_ts)
+    try:
+        return int(expires_at) <= now
+    except Exception:
+        return False
+
+
+def _create_user(
+    username: str,
+    password: str,
+    role: str = "user",
+    is_active: bool = True,
+    account_expires_at: Optional[int] = None,
+) -> int:
     now = int(time.time())
+    normalized_expires_at = _normalize_user_account_expires_at(account_expires_at)
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
             cur = conn.execute(
                 """
-                INSERT INTO users (username, password_hash, role, is_active, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO users (username, password_hash, role, is_active, account_expires_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (username, _password_hash(password), role, 1 if is_active else 0, now, now),
+                (username, _password_hash(password), role, 1 if is_active else 0, normalized_expires_at, now, now),
             )
             conn.commit()
             return int(cur.lastrowid)
@@ -696,7 +741,14 @@ def _create_user(username: str, password: str, role: str = "user", is_active: bo
             conn.close()
 
 
-def _update_user(user_id: int, *, role: Optional[str] = None, password: Optional[str] = None, is_active: Optional[bool] = None):
+def _update_user(
+    user_id: int,
+    *,
+    role: Optional[str] = None,
+    password: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    account_expires_at: Any = _USER_EXPIRY_UNSET,
+):
     updates = []
     params: List[Any] = []
     if role is not None:
@@ -708,6 +760,9 @@ def _update_user(user_id: int, *, role: Optional[str] = None, password: Optional
     if is_active is not None:
         updates.append("is_active = ?")
         params.append(1 if is_active else 0)
+    if account_expires_at is not _USER_EXPIRY_UNSET:
+        updates.append("account_expires_at = ?")
+        params.append(_normalize_user_account_expires_at(account_expires_at))
     if not updates:
         return
     updates.append("updated_at = ?")
@@ -1448,12 +1503,14 @@ def _init_auth_db():
                     password_hash TEXT NOT NULL,
                     role TEXT NOT NULL CHECK(role IN ('admin', 'user')),
                     is_active INTEGER NOT NULL DEFAULT 1,
+                    account_expires_at INTEGER,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL,
                     last_login_at INTEGER
                 )
                 """
             )
+            _ensure_sqlite_column(conn, "users", "account_expires_at", "INTEGER")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS api_modules (
@@ -1678,6 +1735,8 @@ def login_endpoint(req: LoginRequest):
         raise HTTPException(status_code=401, detail="账号或密码错误")
     if not user["is_active"]:
         raise HTTPException(status_code=403, detail="用户已被禁用")
+    if _is_user_expired(user):
+        raise HTTPException(status_code=403, detail="账号已过期")
     _touch_last_login(int(user["id"]))
     token = _issue_access_token(user)
     return {"code": 200, "token": token, "user": _public_user(user), "msg": "登录成功"}
@@ -1690,6 +1749,8 @@ def _load_current_user_from_token(token: str) -> Dict[str, Any]:
         raise HTTPException(status_code=401, detail="用户不存在")
     if not user["is_active"]:
         raise HTTPException(status_code=403, detail="用户已被禁用")
+    if _is_user_expired(user):
+        raise HTTPException(status_code=403, detail="账号已过期")
     if user["username"] != payload.get("usr") or user["role"] != payload.get("role"):
         raise HTTPException(status_code=401, detail="Token 已失效")
     return _public_user(user)

@@ -1,3 +1,4 @@
+import time
 from typing import Any, Dict
 
 from fastapi import Depends, HTTPException, Query
@@ -19,6 +20,8 @@ def register_admin_api_routes(app, ctx: Dict[str, Any]):
     _validate_password = ctx["_validate_password"]
     _create_user = ctx["_create_user"]
     _get_user_by_id = ctx["_get_user_by_id"]
+    _get_user_by_username = ctx["_get_user_by_username"]
+    _is_user_expired = ctx["_is_user_expired"]
     _public_user = ctx["_public_user"]
     _count_active_admins = ctx["_count_active_admins"]
     _update_user = ctx["_update_user"]
@@ -69,7 +72,13 @@ def register_admin_api_routes(app, ctx: Dict[str, Any]):
             raise HTTPException(status_code=400, detail="role 仅支持 admin 或 user")
         if _get_user_by_username(username):
             raise HTTPException(status_code=409, detail="用户名已存在")
-        user_id = _create_user(username, password, role=role, is_active=req.is_active)
+        user_id = _create_user(
+            username,
+            password,
+            role=role,
+            is_active=req.is_active,
+            account_expires_at=req.account_expires_at,
+        )
         user = _get_user_by_id(user_id)
         return {"ok": True, "user": _public_user(user)}
 
@@ -78,6 +87,7 @@ def register_admin_api_routes(app, ctx: Dict[str, Any]):
         user = _get_user_by_id(user_id)
         if not user:
             raise HTTPException(status_code=404, detail="用户不存在")
+        fields_set = getattr(req, "model_fields_set", getattr(req, "__fields_set__", set()))
         role = req.role.strip().lower() if req.role is not None else None
         password = _validate_password(req.password) if req.password is not None else None
         if role is not None and role not in {"admin", "user"}:
@@ -87,9 +97,21 @@ def register_admin_api_routes(app, ctx: Dict[str, Any]):
         if user["role"] == "admin" and bool(user["is_active"]):
             is_demoting = role == "user"
             is_disabling = req.is_active is False
-            if (is_demoting or is_disabling) and _count_active_admins() <= 1:
+            is_expiring = (
+                "account_expires_at" in fields_set
+                and req.account_expires_at is not None
+                and int(req.account_expires_at) <= int(time.time())
+            )
+            if (is_demoting or is_disabling or is_expiring) and not _is_user_expired(user) and _count_active_admins() <= 1:
                 raise HTTPException(status_code=400, detail="至少需要保留一个启用中的管理员账号")
-        _update_user(user_id, role=role, password=password, is_active=req.is_active)
+        update_kwargs: Dict[str, Any] = {
+            "role": role,
+            "password": password,
+            "is_active": req.is_active,
+        }
+        if "account_expires_at" in fields_set:
+            update_kwargs["account_expires_at"] = req.account_expires_at
+        _update_user(user_id, **update_kwargs)
         fresh = _get_user_by_id(user_id)
         return {"ok": True, "user": _public_user(fresh)}
 
