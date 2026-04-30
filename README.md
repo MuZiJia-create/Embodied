@@ -4,7 +4,11 @@
 
 ## 结构
 
-- `serve0818.py`：FastAPI 后端服务
+- `serve0818.py`：FastAPI 启动入口与核心业务聚合文件
+- `embodied_app/route_groups/`：拆分后的后端路由组
+  - `admin_api.py`：用户管理、后台 API 管理、开放平台后台管理
+  - `proxy_openapi.py`：代理任务接口、开放平台对外接口
+  - `voice_chat.py`：语音能力、说话人管理、聊天流与 WebSocket 接口
 - `web.html`：默认前端单页（当 `static/index.html` 不存在时，根路由会回退到这个文件）
 - `static/`：静态资源目录
 - `data/speakers/`：说话人数据目录
