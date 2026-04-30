@@ -972,6 +972,22 @@ def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
 
 
+def _row_get(row: Optional[sqlite3.Row], key: str, default: Any = None) -> Any:
+    if row is None:
+        return default
+    try:
+        return row[key]
+    except Exception:
+        return default
+
+
+def _ensure_sqlite_column(conn: sqlite3.Connection, table_name: str, column_name: str, column_sql: str):
+    columns = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    existing = {str(item["name"]) for item in columns}
+    if column_name not in existing:
+        conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_sql}")
+
+
 def _hash_openapi_secret(secret: str) -> str:
     return hashlib.sha256(f"{TOKEN_SIGNING_KEY}:{secret}".encode("utf-8")).hexdigest()
 
@@ -995,6 +1011,8 @@ def _public_openapi_client(row: sqlite3.Row) -> Dict[str, Any]:
         "name": row["name"],
         "status": row["status"],
         "remark": row["remark"],
+        "owner_user_id": _row_get(row, "owner_user_id"),
+        "owner_username": _row_get(row, "owner_username", ""),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -1016,41 +1034,58 @@ def _public_openapi_module(row: sqlite3.Row) -> Dict[str, Any]:
     }
 
 
-def _list_openapi_clients() -> List[Dict[str, Any]]:
+def _list_openapi_clients(owner_user_id: Optional[int] = None) -> List[Dict[str, Any]]:
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
-            rows = conn.execute(
-                "SELECT id, name, status, remark, created_at, updated_at FROM openapi_clients ORDER BY id DESC"
-            ).fetchall()
+            sql = """
+                SELECT c.id, c.name, c.status, c.remark, c.owner_user_id, c.created_at, c.updated_at,
+                       u.username AS owner_username
+                FROM openapi_clients c
+                LEFT JOIN users u ON u.id = c.owner_user_id
+            """
+            params: List[Any] = []
+            if owner_user_id is not None:
+                sql += " WHERE c.owner_user_id = ?"
+                params.append(owner_user_id)
+            sql += " ORDER BY c.id DESC"
+            rows = conn.execute(sql, tuple(params)).fetchall()
             return [_public_openapi_client(row) for row in rows]
         finally:
             conn.close()
 
 
-def _get_openapi_client(client_id: int) -> Optional[sqlite3.Row]:
+def _get_openapi_client(client_id: int, owner_user_id: Optional[int] = None) -> Optional[sqlite3.Row]:
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
-            return conn.execute(
-                "SELECT id, name, status, remark, created_at, updated_at FROM openapi_clients WHERE id = ?",
-                (client_id,),
-            ).fetchone()
+            sql = """
+                SELECT c.id, c.name, c.status, c.remark, c.owner_user_id, c.created_at, c.updated_at,
+                       u.username AS owner_username
+                FROM openapi_clients c
+                LEFT JOIN users u ON u.id = c.owner_user_id
+                WHERE c.id = ?
+            """
+            params: List[Any] = [client_id]
+            if owner_user_id is not None:
+                sql += " AND c.owner_user_id = ?"
+                params.append(owner_user_id)
+            return conn.execute(sql, tuple(params)).fetchone()
         finally:
             conn.close()
 
 
-def _create_openapi_client(name: str, remark: str, status: str) -> int:
+def _create_openapi_client(name: str, remark: str, status: str, owner_user_id: Optional[int]) -> int:
     now = _now_ts()
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
             cur = conn.execute(
                 """
-                INSERT INTO openapi_clients (name, status, remark, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO openapi_clients (name, status, remark, owner_user_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (name, status, remark, now, now),
+                (name, status, remark, owner_user_id, now, now),
             )
             conn.commit()
             return int(cur.lastrowid)
@@ -1127,6 +1162,8 @@ def _public_openapi_key(row: sqlite3.Row, allowed_modules: Optional[List[str]] =
         "id": row["id"],
         "client_id": row["client_id"],
         "client_name": row["client_name"],
+        "owner_user_id": _row_get(row, "owner_user_id"),
+        "owner_username": _row_get(row, "owner_username", ""),
         "name": row["name"],
         "key_prefix": row["key_prefix"],
         "key_preview": _mask_openapi_secret(row["key_prefix"]),
@@ -1142,35 +1179,44 @@ def _public_openapi_key(row: sqlite3.Row, allowed_modules: Optional[List[str]] =
     return data
 
 
-def _get_openapi_key_row(key_id: int) -> Optional[sqlite3.Row]:
+def _get_openapi_key_row(key_id: int, owner_user_id: Optional[int] = None) -> Optional[sqlite3.Row]:
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
-            return conn.execute(
-                """
-                SELECT k.id, k.client_id, c.name AS client_name, k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
+            sql = """
+                SELECT k.id, k.client_id, c.name AS client_name, c.owner_user_id, u.username AS owner_username,
+                       k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
                 FROM openapi_keys k
                 JOIN openapi_clients c ON c.id = k.client_id
+                LEFT JOIN users u ON u.id = c.owner_user_id
                 WHERE k.id = ?
-                """,
-                (key_id,),
-            ).fetchone()
+            """
+            params: List[Any] = [key_id]
+            if owner_user_id is not None:
+                sql += " AND c.owner_user_id = ?"
+                params.append(owner_user_id)
+            return conn.execute(sql, tuple(params)).fetchone()
         finally:
             conn.close()
 
 
-def _list_openapi_keys() -> List[Dict[str, Any]]:
+def _list_openapi_keys(owner_user_id: Optional[int] = None) -> List[Dict[str, Any]]:
     with AUTH_DB_LOCK:
         conn = _auth_conn()
         try:
-            rows = conn.execute(
-                """
-                SELECT k.id, k.client_id, c.name AS client_name, k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
+            sql = """
+                SELECT k.id, k.client_id, c.name AS client_name, c.owner_user_id, u.username AS owner_username,
+                       k.name, k.key_prefix, k.secret_hash, k.status, k.expires_at, k.last_used_at, k.created_at, k.updated_at
                 FROM openapi_keys k
                 JOIN openapi_clients c ON c.id = k.client_id
-                ORDER BY k.id DESC
-                """
-            ).fetchall()
+                LEFT JOIN users u ON u.id = c.owner_user_id
+            """
+            params: List[Any] = []
+            if owner_user_id is not None:
+                sql += " WHERE c.owner_user_id = ?"
+                params.append(owner_user_id)
+            sql += " ORDER BY k.id DESC"
+            rows = conn.execute(sql, tuple(params)).fetchall()
             return [_public_openapi_key(row) for row in rows]
         finally:
             conn.close()
@@ -1514,6 +1560,8 @@ def _init_auth_db():
                 )
                 """
             )
+            _ensure_sqlite_column(conn, "openapi_clients", "owner_user_id", "INTEGER")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_openapi_clients_owner_user_id ON openapi_clients(owner_user_id)")
             conn.commit()
         finally:
             conn.close()
@@ -1661,6 +1709,12 @@ async def require_admin(current_user: Dict[str, Any] = Depends(get_current_user)
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="需要管理员权限")
     return current_user
+
+
+def _openapi_owner_scope(current_user: Dict[str, Any]) -> Optional[int]:
+    if current_user.get("role") == "admin":
+        return None
+    return int(current_user["id"])
 
 
 async def verify_token_flexible(
@@ -1947,26 +2001,26 @@ def admin_delete_api_key(key_id: int, _: Dict[str, Any] = Depends(require_admin)
 
 
 @app.get("/admin/openapi/clients")
-def admin_list_openapi_clients(_: Dict[str, Any] = Depends(require_admin)):
-    return {"items": _list_openapi_clients()}
+def admin_list_openapi_clients(current_user: Dict[str, Any] = Depends(verify_token)):
+    return {"items": _list_openapi_clients(owner_user_id=_openapi_owner_scope(current_user))}
 
 
 @app.post("/admin/openapi/clients")
-def admin_create_openapi_client(req: CreateOpenApiClientRequest, _: Dict[str, Any] = Depends(require_admin)):
+def admin_create_openapi_client(req: CreateOpenApiClientRequest, current_user: Dict[str, Any] = Depends(verify_token)):
     name = (req.name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="调用方名称不能为空")
     status = (req.status or "active").strip().lower()
     if status not in {"active", "inactive"}:
         raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
-    client_id = _create_openapi_client(name, (req.remark or "").strip(), status)
+    client_id = _create_openapi_client(name, (req.remark or "").strip(), status, owner_user_id=int(current_user["id"]))
     row = _get_openapi_client(client_id)
     return {"ok": True, "item": _public_openapi_client(row)}
 
 
 @app.put("/admin/openapi/clients/{client_id}")
-def admin_update_openapi_client(client_id: int, req: UpdateOpenApiClientRequest, _: Dict[str, Any] = Depends(require_admin)):
-    row = _get_openapi_client(client_id)
+def admin_update_openapi_client(client_id: int, req: UpdateOpenApiClientRequest, current_user: Dict[str, Any] = Depends(verify_token)):
+    row = _get_openapi_client(client_id, owner_user_id=_openapi_owner_scope(current_user))
     if not row:
         raise HTTPException(status_code=404, detail="调用方不存在")
     payload: Dict[str, Any] = {}
@@ -1979,13 +2033,13 @@ def admin_update_openapi_client(client_id: int, req: UpdateOpenApiClientRequest,
         if payload["status"] not in {"active", "inactive"}:
             raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
     _update_openapi_client(client_id, payload)
-    fresh = _get_openapi_client(client_id)
+    fresh = _get_openapi_client(client_id, owner_user_id=_openapi_owner_scope(current_user))
     return {"ok": True, "item": _public_openapi_client(fresh)}
 
 
 @app.delete("/admin/openapi/clients/{client_id}")
-def admin_delete_openapi_client(client_id: int, _: Dict[str, Any] = Depends(require_admin)):
-    row = _get_openapi_client(client_id)
+def admin_delete_openapi_client(client_id: int, current_user: Dict[str, Any] = Depends(verify_token)):
+    row = _get_openapi_client(client_id, owner_user_id=_openapi_owner_scope(current_user))
     if not row:
         raise HTTPException(status_code=404, detail="调用方不存在")
     _delete_openapi_client(client_id)
@@ -1993,18 +2047,19 @@ def admin_delete_openapi_client(client_id: int, _: Dict[str, Any] = Depends(requ
 
 
 @app.get("/admin/openapi/modules")
-def admin_list_openapi_modules(_: Dict[str, Any] = Depends(require_admin)):
+def admin_list_openapi_modules(_: Dict[str, Any] = Depends(verify_token)):
     return {"items": _list_openapi_modules()}
 
 
 @app.get("/admin/openapi/keys")
-def admin_list_openapi_keys(_: Dict[str, Any] = Depends(require_admin)):
-    return {"items": _list_openapi_keys()}
+def admin_list_openapi_keys(current_user: Dict[str, Any] = Depends(verify_token)):
+    return {"items": _list_openapi_keys(owner_user_id=_openapi_owner_scope(current_user))}
 
 
 @app.post("/admin/openapi/keys")
-def admin_create_openapi_key(req: CreateOpenApiKeyRequest, _: Dict[str, Any] = Depends(require_admin)):
-    if not _get_openapi_client(req.client_id):
+def admin_create_openapi_key(req: CreateOpenApiKeyRequest, current_user: Dict[str, Any] = Depends(verify_token)):
+    owner_scope = _openapi_owner_scope(current_user)
+    if not _get_openapi_client(req.client_id, owner_user_id=owner_scope):
         raise HTTPException(status_code=404, detail="调用方不存在")
     name = (req.name or "").strip()
     if not name:
@@ -2013,18 +2068,19 @@ def admin_create_openapi_key(req: CreateOpenApiKeyRequest, _: Dict[str, Any] = D
     if status not in {"active", "inactive"}:
         raise HTTPException(status_code=400, detail="status 仅支持 active 或 inactive")
     key_id, plain_secret = _create_openapi_key(req.client_id, name, req.allowed_modules or [], status, req.expires_at)
-    row = _get_openapi_key_row(key_id)
+    row = _get_openapi_key_row(key_id, owner_user_id=owner_scope)
     return {"ok": True, "item": _public_openapi_key(row, include_secret=True, plain_secret=plain_secret)}
 
 
 @app.put("/admin/openapi/keys/{key_id}")
-def admin_update_openapi_key(key_id: int, req: UpdateOpenApiKeyRequest, _: Dict[str, Any] = Depends(require_admin)):
-    row = _get_openapi_key_row(key_id)
+def admin_update_openapi_key(key_id: int, req: UpdateOpenApiKeyRequest, current_user: Dict[str, Any] = Depends(verify_token)):
+    owner_scope = _openapi_owner_scope(current_user)
+    row = _get_openapi_key_row(key_id, owner_user_id=owner_scope)
     if not row:
         raise HTTPException(status_code=404, detail="API Key 不存在")
     payload: Dict[str, Any] = {}
     if req.client_id is not None:
-        if not _get_openapi_client(req.client_id):
+        if not _get_openapi_client(req.client_id, owner_user_id=owner_scope):
             raise HTTPException(status_code=404, detail="调用方不存在")
         payload["client_id"] = req.client_id
     if req.name is not None:
@@ -2038,13 +2094,13 @@ def admin_update_openapi_key(key_id: int, req: UpdateOpenApiKeyRequest, _: Dict[
     if req.expires_at is not None:
         payload["expires_at"] = req.expires_at
     _update_openapi_key(key_id, payload)
-    fresh = _get_openapi_key_row(key_id)
+    fresh = _get_openapi_key_row(key_id, owner_user_id=owner_scope)
     return {"ok": True, "item": _public_openapi_key(fresh)}
 
 
 @app.delete("/admin/openapi/keys/{key_id}")
-def admin_delete_openapi_key(key_id: int, _: Dict[str, Any] = Depends(require_admin)):
-    row = _get_openapi_key_row(key_id)
+def admin_delete_openapi_key(key_id: int, current_user: Dict[str, Any] = Depends(verify_token)):
+    row = _get_openapi_key_row(key_id, owner_user_id=_openapi_owner_scope(current_user))
     if not row:
         raise HTTPException(status_code=404, detail="API Key 不存在")
     _delete_openapi_key(key_id)

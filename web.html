@@ -862,9 +862,12 @@ Content-Type: application/json
                                     <div class="flex items-center gap-3 mb-4">
                                         <div class="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-400/20 flex items-center justify-center text-cyan-300 text-xl"><i class="fa-solid fa-building"></i></div>
                                         <div>
-                                            <h3 class="text-xl font-semibold text-white">调用方管理</h3>
-                                            <p class="text-sm text-slate-400">先创建调用方，再为调用方发放 API Key</p>
+                                            <h3 id="openapi_clients_title" class="text-xl font-semibold text-white">调用方管理</h3>
+                                            <p id="openapi_clients_desc" class="text-sm text-slate-400">先创建调用方，再为调用方发放 API Key</p>
                                         </div>
+                                    </div>
+                                    <div id="openapi_role_notice" class="rounded-2xl border border-cyan-400/20 bg-cyan-500/10 p-4 text-sm text-cyan-100">
+                                        当前页面用于管理开放平台调用方与 API Key。
                                     </div>
                                     <div class="space-y-3">
                                         <input id="openapi_client_name" class="dream-input" placeholder="调用方名称，例如 渠道A / 小程序B" />
@@ -894,8 +897,8 @@ Content-Type: application/json
                                 <div>
                                     <div class="flex items-center justify-between gap-3 mb-4">
                                         <div>
-                                            <h3 class="text-xl font-semibold text-white">API Key 管理</h3>
-                                            <p class="text-sm text-slate-400">向第三方发放密钥，并精确控制其可访问的开放接口模块</p>
+                                            <h3 id="openapi_keys_title" class="text-xl font-semibold text-white">API Key 管理</h3>
+                                            <p id="openapi_keys_desc" class="text-sm text-slate-400">向第三方发放密钥，并精确控制其可访问的开放接口模块</p>
                                         </div>
                                         <button id="btn-openapi-keys-refresh" class="btn-glass text-sm"><i class="fa-solid fa-rotate-right"></i> 刷新密钥</button>
                                     </div>
@@ -947,7 +950,7 @@ Content-Type: application/json
                             </div>
                         </div>
 
-                        <div class="glass-card p-6 bg-black/10">
+                        <div id="openapi_logs_section" class="glass-card p-6 bg-black/10">
                             <div class="flex items-center justify-between gap-3 mb-4">
                                 <div>
                                     <h3 class="text-xl font-semibold text-white">调用日志</h3>
@@ -1032,6 +1035,26 @@ Content-Type: application/json
     </div>
 
     <div id="toast"><i class="fa-solid fa-circle-info text-fuchsia-400 mr-2"></i> <span id="toast-msg">提示信息</span></div>
+    <div id="openapi-secret-modal" class="fixed inset-0 z-[10000] hidden items-center justify-center bg-slate-950/70 px-4">
+        <div class="w-full max-w-2xl rounded-[28px] border border-emerald-400/20 bg-slate-950/95 p-6 shadow-2xl">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <div class="text-sm uppercase tracking-[0.24em] text-emerald-300/80">API Key Created</div>
+                    <h3 class="mt-2 text-2xl font-semibold text-white">完整密钥仅展示这一次</h3>
+                    <p class="mt-2 text-sm text-slate-400">请立即复制并保存，关闭后列表中只保留脱敏预览，不能再次查看完整值。</p>
+                </div>
+                <button id="btn-openapi-secret-close-top" class="btn-glass text-sm"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="mt-5 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 p-4">
+                <div class="text-xs text-emerald-200/90 mb-2">完整 API Key</div>
+                <div id="openapi-secret-value" class="break-all font-mono text-sm text-emerald-100">-</div>
+            </div>
+            <div class="mt-6 flex flex-wrap justify-end gap-3">
+                <button id="btn-openapi-secret-copy" class="btn-dream"><i class="fa-solid fa-copy"></i> 复制密钥</button>
+                <button id="btn-openapi-secret-close" class="btn-glass"><i class="fa-solid fa-circle-check"></i> 我已保存</button>
+            </div>
+        </div>
+    </div>
 
     <script>
         // === 1. 完整保留的 Data 模块映射（不要删减） ===
@@ -1105,9 +1128,103 @@ Content-Type: application/json
          let emotionChart = null;
          let emotionTimelineCache = [];
          let emotionVideoObjectUrl = "";
+         let latestOpenApiSecret = "";
 
         function isAdmin() {
             return authRole === 'admin';
+        }
+
+        function resetEmotionAnalysisState() {
+            const fileInput = document.getElementById('emotion_video_file');
+            const fileName = document.getElementById('emotion_video_file_name');
+            const summaryEl = document.getElementById('emotion_summary');
+            const listEl = document.getElementById('emotion_timeline_list');
+            emotionTimelineCache = [];
+            if (fileInput) fileInput.value = '';
+            if (fileName) fileName.textContent = '拖拽或选择待分析视频';
+            if (summaryEl) summaryEl.textContent = '上传视频后将显示分析摘要。';
+            if (listEl) listEl.innerHTML = '<div class="text-slate-500">尚未开始分析。</div>';
+            ensureEmotionChart()?.setOption({ xAxis: { data: [] }, series: [{ data: [] }] });
+            resetEmotionVideoPreview();
+        }
+
+        function hideOpenApiSecretModal() {
+            latestOpenApiSecret = "";
+            const modal = document.getElementById('openapi-secret-modal');
+            const secretValue = document.getElementById('openapi-secret-value');
+            if (modal) modal.style.display = 'none';
+            if (secretValue) secretValue.textContent = '-';
+        }
+
+        function showOpenApiSecretModal(secret) {
+            latestOpenApiSecret = String(secret || '').trim();
+            const modal = document.getElementById('openapi-secret-modal');
+            const secretValue = document.getElementById('openapi-secret-value');
+            if (!modal || !latestOpenApiSecret) return;
+            if (secretValue) secretValue.textContent = latestOpenApiSecret;
+            modal.style.display = 'flex';
+        }
+
+        function resetOpenApiAdminState() {
+            adminOpenapiClientsCache = [];
+            adminOpenapiModulesCache = [];
+            adminOpenapiKeysCache = [];
+            adminOpenapiLogsCache = [];
+            hideOpenApiSecretModal();
+            const clientName = document.getElementById('openapi_client_name');
+            const clientStatus = document.getElementById('openapi_client_status');
+            const clientRemark = document.getElementById('openapi_client_remark');
+            const keyClient = document.getElementById('openapi_key_client_id');
+            const keyName = document.getElementById('openapi_key_name');
+            const keyStatus = document.getElementById('openapi_key_status');
+            const keyExpire = document.getElementById('openapi_key_expires_at');
+            const clientList = document.getElementById('openapi_clients_list');
+            const keyList = document.getElementById('openapi_keys_list');
+            const moduleList = document.getElementById('openapi_modules_list');
+            const logList = document.getElementById('openapi_logs_list');
+            if (clientName) clientName.value = '';
+            if (clientStatus) clientStatus.value = 'active';
+            if (clientRemark) clientRemark.value = '';
+            if (keyClient) keyClient.innerHTML = '<option value="">请选择调用方</option>';
+            if (keyName) keyName.value = '';
+            if (keyStatus) keyStatus.value = 'active';
+            if (keyExpire) keyExpire.value = '';
+            renderOpenApiModuleOptions([], []);
+            if (clientList) clientList.innerHTML = '<div class="text-sm text-slate-500">正在加载调用方...</div>';
+            if (keyList) keyList.innerHTML = '<div class="text-sm text-slate-500">正在加载 API Key...</div>';
+            if (moduleList) moduleList.innerHTML = '<div class="text-sm text-slate-500">正在加载接口目录...</div>';
+            if (logList) logList.innerHTML = '<div class="text-sm text-slate-500">正在加载调用日志...</div>';
+        }
+
+        function resetSessionUiState() {
+            currentAudioTaskId = "";
+            currentSongTaskId = "";
+            resetEmotionAnalysisState();
+            resetOpenApiAdminState();
+            closeWorkspace();
+            currentModuleKey = 'voice';
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            const voiceNav = document.querySelector('.nav-item');
+            if (voiceNav) voiceNav.classList.add('active');
+        }
+
+        function applyOpenApiRoleUI() {
+            const notice = document.getElementById('openapi_role_notice');
+            const clientTitle = document.getElementById('openapi_clients_title');
+            const clientDesc = document.getElementById('openapi_clients_desc');
+            const keysTitle = document.getElementById('openapi_keys_title');
+            const keysDesc = document.getElementById('openapi_keys_desc');
+            const logsSection = document.getElementById('openapi_logs_section');
+            if (notice) {
+                notice.textContent = isAdmin()
+                    ? '管理员可查看并管理全部调用方、API Key 与调用日志。'
+                    : '当前页面只展示你本人创建的调用方和 API Key，其他用户的数据不会显示。';
+            }
+            if (clientTitle) clientTitle.textContent = isAdmin() ? '调用方管理' : '我的调用方';
+            if (clientDesc) clientDesc.textContent = isAdmin() ? '先创建调用方，再为调用方发放 API Key' : '先创建你自己的调用方，再为它发放 API Key';
+            if (keysTitle) keysTitle.textContent = isAdmin() ? 'API Key 管理' : '我的 API Key';
+            if (keysDesc) keysDesc.textContent = isAdmin() ? '向第三方发放密钥，并精确控制其可访问的开放接口模块' : '只展示当前账号创建的 API Key，可自行增删改查';
+            if (logsSection) logsSection.classList.toggle('hidden', !isAdmin());
         }
 
         function setAuthState(token, user) {
@@ -1136,9 +1253,9 @@ Content-Type: application/json
             const settingsNav = document.getElementById('nav-settings');
 
             if (cloneTab) cloneTab.classList.toggle('hidden', !isAdmin());
-            if (apiAdminTab) apiAdminTab.classList.toggle('hidden', !isAdmin());
+            if (apiAdminTab) apiAdminTab.classList.remove('hidden');
             if (userAdminTab) userAdminTab.classList.toggle('hidden', !isAdmin());
-            if (settingsNav) settingsNav.classList.toggle('hidden', !isAdmin());
+            if (settingsNav) settingsNav.classList.remove('hidden');
             if (uploadBtn) uploadBtn.disabled = !isAdmin();
             if (userLabel) {
                 if (authUser) {
@@ -1151,20 +1268,11 @@ Content-Type: application/json
             }
 
             renderCards(currentModuleKey);
+            applyOpenApiRoleUI();
             if (!isAdmin()) {
                 const adminView = document.getElementById('ws-user_admin');
-                const apiView = document.getElementById('ws-api_admin');
                 if (adminView?.classList.contains('active')) {
-                    openWorkspace('tts');
-                }
-                if (apiView?.classList.contains('active')) {
-                    openWorkspace('tts');
-                }
-                if (currentModuleKey === 'settings') {
-                    currentModuleKey = 'voice';
-                    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-                    const voiceNav = document.querySelector('.nav-item');
-                    if (voiceNav) voiceNav.classList.add('active');
+                    openWorkspace('api_admin');
                 }
             }
         }
@@ -1225,6 +1333,7 @@ Content-Type: application/json
                 const data = await res.json();
 
                 if (res.ok && data.code === 200) {
+                    resetSessionUiState();
                     setAuthState(data.token, data.user || {});
                     showToast('登录成功');
                     
@@ -1243,6 +1352,7 @@ Content-Type: application/json
         }
 
         function logout() {
+            resetSessionUiState();
             setAuthState("", null);
             document.getElementById('app-view').style.opacity = '0';
             setTimeout(() => {
@@ -1255,10 +1365,6 @@ Content-Type: application/json
         }
 
         function switchModule(moduleKey, element) {
-            if (moduleKey === 'settings' && !isAdmin()) {
-                showToast('只有管理员可以查看平台设置与 API');
-                return;
-            }
             currentModuleKey = moduleKey;
             document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
             element.classList.add('active');
@@ -1276,8 +1382,7 @@ Content-Type: application/json
 
             data.cards
                 .filter(card => {
-                    if (key === 'settings' && !isAdmin()) return false;
-                    if (['user_admin', 'api_keys'].includes(card.id) && !isAdmin()) return false;
+                    if (card.id === 'user_admin' && !isAdmin()) return false;
                     return true;
                 })
                 .forEach(card => {
@@ -1385,8 +1490,8 @@ Content-Type: application/json
                 tabs: ['map_view']
             },
             api_admin: {
-                title: '系统管理 Console',
-                badge: '管理员 API 授权',
+                title: '开放平台 Console',
+                badge: 'API 密钥授权',
                 tabs: ['api_admin', 'user_admin']
             },
             user_admin: {
@@ -1420,7 +1525,7 @@ Content-Type: application/json
                         (tabId === 'audio_gen' || tabId === 'song_gen') ? workspaceBadgeClassMap.audio :
                         tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
                         tabId === 'map_view' ? workspaceBadgeClassMap.emotion :
-                        tabId === 'user_admin' ? workspaceBadgeClassMap.admin :
+                        (tabId === 'api_admin' || tabId === 'user_admin') ? workspaceBadgeClassMap.admin :
                         virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
                         workspaceBadgeClassMap.voice
                     );
@@ -1428,7 +1533,10 @@ Content-Type: application/json
 
             if (tabsWrap) {
                 tabsWrap.querySelectorAll('[data-tab]').forEach(btn => {
-                    btn.style.display = config.tabs.includes(btn.dataset.tab) ? 'inline-flex' : 'none';
+                    const tabId = btn.dataset.tab;
+                    const isAllowed = config.tabs.includes(tabId) &&
+                        !((tabId === 'clone' || tabId === 'user_admin') && !isAdmin());
+                    btn.style.display = isAllowed ? 'inline-flex' : 'none';
                 });
             }
         }
@@ -1451,12 +1559,11 @@ Content-Type: application/json
                 setTimeout(() => loadModel3dHistory().catch(err => console.warn('loadModel3dHistory@openWorkspace failed', err)), 0);
             }
             if (tabId === 'api_admin') {
-                setTimeout(() => Promise.allSettled([
-                    loadOpenApiClients(),
-                    loadOpenApiModules(),
-                    loadOpenApiKeys(),
-                    loadOpenApiLogs()
-                ]), 0);
+                setTimeout(() => {
+                    const tasks = [loadOpenApiClients(), loadOpenApiModules(), loadOpenApiKeys()];
+                    if (isAdmin()) tasks.push(loadOpenApiLogs());
+                    Promise.allSettled(tasks);
+                }, 0);
             }
             if (tabId === 'user_admin') {
                 setTimeout(() => loadAdminUsers().catch(err => console.warn('loadAdminUsers@openWorkspace failed', err)), 0);
@@ -1470,9 +1577,9 @@ Content-Type: application/json
         }
 
         function switchWorkspaceTab(tabId, triggerEl = null) {
-            if (['user_admin', 'api_admin'].includes(tabId) && !isAdmin()) {
+            if (tabId === 'user_admin' && !isAdmin()) {
                 showToast('只有管理员可以进入系统管理');
-                tabId = 'tts';
+                tabId = 'api_admin';
             }
             document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
@@ -1501,7 +1608,7 @@ Content-Type: application/json
                 loadOpenApiClients().catch(() => {});
                 loadOpenApiModules().catch(() => {});
                 loadOpenApiKeys().catch(() => {});
-                loadOpenApiLogs().catch(() => {});
+                if (isAdmin()) loadOpenApiLogs().catch(() => {});
             }
             if (tabId === 'user_admin') loadAdminUsers().catch(() => {});
 
@@ -1670,7 +1777,7 @@ Content-Type: application/json
             if (status === 401) return msg || `${action}失败：登录状态已失效，请重新登录`;
             if (status === 403) {
                 if (msg.includes('不能禁用当前登录管理员')) return '不能禁用当前登录的管理员账号';
-                return msg || `${action}失败：你没有管理员权限`;
+                return msg || `${action}失败：你没有权限访问该资源`;
             }
             if (status === 400) return msg || `${action}失败：请求参数不合法`;
             if (status === 404) return msg || `${action}失败：目标用户不存在或已被删除`;
@@ -1981,6 +2088,7 @@ Content-Type: application/json
                             <div class="text-white font-semibold">${escapeHtml(item.name)}</div>
                             <div class="mt-2 flex gap-2 flex-wrap">
                                 <span class="mini-chip">${item.status === 'active' ? '启用中' : '已禁用'}</span>
+                                ${isAdmin() && item.owner_username ? `<span class="mini-chip">归属：${escapeHtml(item.owner_username)}</span>` : ''}
                                 <span class="mini-chip">创建于 ${formatAdminTime(item.created_at)}</span>
                             </div>
                         </div>
@@ -2144,13 +2252,13 @@ Content-Type: application/json
                                 <div class="mt-2 flex gap-2 flex-wrap">
                                     <span class="mini-chip">${item.status === 'active' ? '启用中' : '已禁用'}</span>
                                     <span class="mini-chip">调用方：${escapeHtml(item.client_name || '')}</span>
+                                    ${isAdmin() && item.owner_username ? `<span class="mini-chip">归属：${escapeHtml(item.owner_username)}</span>` : ''}
                                     <span class="mini-chip">过期：${item.expires_at ? formatAdminTime(item.expires_at) : '不过期'}</span>
                                 </div>
                             </div>
                             <div class="text-sm text-slate-300">
                                 <div>脱敏预览：${escapeHtml(item.key_preview || '')}</div>
                                 <div class="mt-1 text-xs text-slate-500">列表中只显示脱敏后的预览值，不能直接用于调用。</div>
-                                ${item.api_key ? `<div class="mt-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-emerald-300 break-all"><div class="flex items-center justify-between gap-3 mb-2"><div class="text-xs text-emerald-200">完整密钥，仅本次创建时返回一次，请立即保存</div><button class="btn-glass text-xs openapi-copy-secret" data-secret="${escapeHtml(item.api_key)}"><i class="fa-solid fa-copy"></i> 复制</button></div><div>${escapeHtml(item.api_key)}</div></div>` : ''}
                             </div>
                         </div>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2212,6 +2320,7 @@ Content-Type: application/json
                 if (!parsed.ok) throw new Error(adminErrorMessage('创建 API Key', parsed.status, parsed.message));
                 const secret = parsed.data?.item?.api_key || '';
                 showToast(secret ? 'API Key 已创建，完整密钥仅显示这一次，请立即保存' : 'API Key 已创建');
+                if (secret) showOpenApiSecretModal(secret);
                 document.getElementById('openapi_key_client_id').value = '';
                 document.getElementById('openapi_key_name').value = '';
                 document.getElementById('openapi_key_status').value = 'active';
@@ -3578,6 +3687,10 @@ Content-Type: application/json
             const openApiLogKeyFilter = document.getElementById('openapi_log_key_filter');
             const openApiLogModuleFilter = document.getElementById('openapi_log_module_filter');
             const openApiLogStatusFilter = document.getElementById('openapi_log_status_filter');
+            const openApiSecretModal = document.getElementById('openapi-secret-modal');
+            const btnOpenApiSecretCopy = document.getElementById('btn-openapi-secret-copy');
+            const btnOpenApiSecretClose = document.getElementById('btn-openapi-secret-close');
+            const btnOpenApiSecretCloseTop = document.getElementById('btn-openapi-secret-close-top');
             const btnEmotionAnalyze = document.getElementById('btn_emotion_analyze');
             const emotionVideoPlayer = document.getElementById('emotion_video_player');
 
@@ -3662,6 +3775,30 @@ Content-Type: application/json
                 btnOpenApiKeyCreate.onclick = async () => {
                     await createOpenApiKey();
                 };
+            }
+
+            if (btnOpenApiSecretCopy) {
+                btnOpenApiSecretCopy.onclick = async () => {
+                    await copyTextToClipboard(latestOpenApiSecret);
+                };
+            }
+
+            if (btnOpenApiSecretClose) {
+                btnOpenApiSecretClose.onclick = () => {
+                    hideOpenApiSecretModal();
+                };
+            }
+
+            if (btnOpenApiSecretCloseTop) {
+                btnOpenApiSecretCloseTop.onclick = () => {
+                    hideOpenApiSecretModal();
+                };
+            }
+
+            if (openApiSecretModal) {
+                openApiSecretModal.addEventListener('click', event => {
+                    if (event.target === openApiSecretModal) hideOpenApiSecretModal();
+                });
             }
 
             if (btnOpenApiKeyRefresh) {
