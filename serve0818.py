@@ -366,7 +366,9 @@ _last_cosy_ts = 0.0
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DATA_DIR = os.path.join(BASE_DIR, "data")
-DEFAULT_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
+STATIC_INDEX_HTML = os.path.join(STATIC_DIR, "index.html")
+STATIC_WEB_HTML = os.path.join(STATIC_DIR, "web.html")
+LEGACY_INDEX_HTML = os.path.join(BASE_DIR, "web.html")
 
 # ================== 空间/音频生成代理配置 ==================
 HUNYUAN_WORLD_BASE = os.getenv("HUNYUAN_WORLD_BASE", "http://192.168.8.203:8001").rstrip("/")
@@ -1883,15 +1885,14 @@ _seed_openapi_modules()
 
 
 
-# 提供根路由，优先返回 static/index.html，其次回退到仓库根目录 web.html
+# 提供根路由，优先返回 static/index.html，其次返回 static/web.html，
+# 最后兼容旧结构回退到仓库根目录 web.html。
 @app.get("/")
 def root_index():
     """返回前端页面。"""
-    index_path = os.path.join(STATIC_DIR, "index.html")
-    if os.path.exists(index_path):
-        return FileResponse(index_path)
-    if os.path.exists(DEFAULT_INDEX_HTML):
-        return FileResponse(DEFAULT_INDEX_HTML)
+    for candidate in (STATIC_INDEX_HTML, STATIC_WEB_HTML, LEGACY_INDEX_HTML):
+        if os.path.exists(candidate):
+            return FileResponse(candidate)
     return Response(content="<h1>Welcome</h1><p>前端页面不存在，请检查部署。</p>", media_type="text/html")
 
 def _proxy_join_url(base: str, path: str) -> str:
