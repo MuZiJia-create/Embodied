@@ -2563,6 +2563,9 @@ def _refresh_song_task(task_id: str, allow_download: bool = True) -> Dict[str, A
     return _build_song_task_payload(task_id, meta)
 
 
+register_proxy_openapi_routes(app, globals())
+
+
 # ---------------------------------------------------------------------------
 @app.get("/chat/params")
 def chat_params(app_id: Optional[str] = Query(None, description="覆盖 DIFY_APP_ID")):
@@ -3090,9 +3093,8 @@ if WARM_KEEPALIVE:
     threading.Thread(target=_keepalive_worker, daemon=True).start()
 
 
-register_proxy_openapi_routes(app, globals())
 register_voice_chat_routes(app, globals())
 
 # ================== 入口提示 ==================
 # 启动命令（示例）：
-# uvicorn serve05:app --host 0.0.0.0 --port 7001 --reload
+# uvicorn serve0818:app --host 0.0.0.0 --port 7001 --reload
