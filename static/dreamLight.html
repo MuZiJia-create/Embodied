@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="zh">
+<head>
+    <meta charset="utf-8"/>
+    <title>Voice AI | 梦幻极光物语 V3.1</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dream: {
+                            bg: '#0B0D17',
+                            glass: 'rgba(255, 255, 255, 0.03)',
+                            border: 'rgba(255, 255, 255, 0.08)',
+                            text: '#E2E8F0',
+                        }
+                    },
+                    animation: {
+                        'blob': 'blob 15s infinite',
+                        'float': 'float 6s ease-in-out infinite',
+                    },
+                    keyframes: {
+                        blob: {
+                            '0%': { transform: 'translate(0px, 0px) scale(1)' },
+                            '33%': { transform: 'translate(30px, -50px) scale(1.1)' },
+                            '66%': { transform: 'translate(-20px, 20px) scale(0.9)' },
+                            '100%': { transform: 'translate(0px, 0px) scale(1)' },
+                        },
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-5px)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 柔和的滚动条 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(167, 139, 250, 0.5); }
+
+        body {
+            background-color: #0B0D17; color: #E2E8F0; overflow-x: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* 梦幻极光光晕效果 */
+        .aurora-bg {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            z-index: -1; overflow: hidden; background: #0B0D17;
+        }
+        .aurora-bg .blob {
+            position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.5; mix-blend-mode: screen;
+        }
+        .aurora-bg .blob-1 { top: -10%; left: -10%; width: 60vw; height: 60vw; background: #4C1D95; animation: blob 20s infinite alternate; }
+        .aurora-bg .blob-2 { bottom: -20%; right: -10%; width: 50vw; height: 50vw; background: #0E7490; animation: blob 25s infinite alternate-reverse; }
+        .aurora-bg .blob-3 { top: 40%; left: 30%; width: 40vw; height: 40vw; background: #9D174D; animation: blob 22s infinite 2s; opacity: 0.3; }
+
+        /* 极致温润的磨砂玻璃卡片 */
+        .glass-card {
+            background: linear-gradient(135deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%);
+            backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255,255,255,0.08); border-top: 1px solid rgba(255,255,255,0.15); border-left: 1px solid rgba(255,255,255,0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3); border-radius: 24px; transition: box-shadow 0.3s ease;
+        }
+        .glass-card:hover { box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.4); }
+
+        /* 温和发光的输入框 */
+        .dream-input {
+            background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #F8FAFC; border-radius: 16px; transition: all 0.3s ease;
+        }
+        .dream-input:focus {
+            outline: none; background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(167, 139, 250, 0.5); box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.15);
+        }
+
+        /* 梦幻渐变按钮 */
+        .btn-dream {
+            background: linear-gradient(135deg, #818CF8 0%, #C084FC 100%); color: white; border: none; font-weight: 500;
+            box-shadow: 0 4px 15px rgba(139, 92, 246, 0.3); transition: all 0.3s ease;
+        }
+        .btn-dream:hover:not(:disabled) {
+            transform: translateY(-2px); box-shadow: 0 8px 25px rgba(139, 92, 246, 0.5); background: linear-gradient(135deg, #8B5CF6 0%, #D8B4FE 100%);
+        }
+        .btn-dream:disabled { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.3); box-shadow: none; cursor: not-allowed; }
+        
+        .btn-glass {
+            background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #E2E8F0; transition: all 0.3s ease;
+        }
+        .btn-glass:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); transform: translateY(-1px); }
+
+        /* ================= 解决痛点1：用 CSS Grid 强行重构声纹库布局，不碰底层 JS ================= */
+        .item {
+            display: grid !important;
+            grid-template-columns: 1fr auto auto;
+            grid-template-rows: auto auto;
+            gap: 10px 8px; padding: 16px;
+            background: rgba(255, 255, 255, 0.03); border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.05); margin-bottom: 12px; transition: all 0.3s ease;
+        }
+        .item:hover { background: rgba(255, 255, 255, 0.06); border-color: rgba(167, 139, 250, 0.3); box-shadow: 0 4px 15px rgba(0,0,0,0.2); }
+        
+        /* 强制覆盖 JS 写入的内联样式 */
+        .item input:nth-child(1) { 
+            grid-column: 1 / 2; grid-row: 1 / 2; width: 100% !important; 
+            background: transparent !important; border: none !important; padding: 0 !important;
+            font-size: 16px; font-weight: 600; color: #fff; letter-spacing: 0.5px;
+        }
+        .item input:nth-child(1):focus { outline: none; border-bottom: 1px solid rgba(167, 139, 250, 0.8) !important; border-radius: 0; }
+        
+        .item button:nth-child(3) { grid-column: 2 / 3; grid-row: 1 / 2; }
+        .item button:nth-child(4) { grid-column: 3 / 4; grid-row: 1 / 2; }
+        .item button {
+            background: rgba(255,255,255,0.05); color: #CBD5E1; padding: 6px 12px; border-radius: 8px; font-size: 13px; transition: all 0.2s; border: 1px solid rgba(255,255,255,0.05);
+        }
+        .item button:hover { background: rgba(255,255,255,0.2); color: white; }
+        .item button:nth-child(4):hover { background: rgba(244, 63, 94, 0.2); color: #FDA4AF; border-color: rgba(244, 63, 94, 0.3); } /* 删除按钮 */
+
+        .item input:nth-child(2) { 
+            grid-column: 1 / 4; grid-row: 2 / 3; width: 100% !important; flex: none !important;
+            background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
+            color: #CBD5E1; padding: 10px 14px; font-size: 13px; outline: none; transition: all 0.2s;
+        }
+        .item input:nth-child(2):focus { background: rgba(255,255,255,0.08); border-color: rgba(167, 139, 250, 0.5); }
+
+        /* ================= 解决痛点3：下载按钮与音频播放器样式 ================= */
+        audio { height: 36px; outline: none; border-radius: 18px; color-scheme: dark; max-width: 250px; }
+        audio::-webkit-media-controls-panel { background-color: rgba(255,255,255,0.1); }
+        
+        #a_download_stream { text-decoration: none; }
+        /* 当 JS 触发 style.display = 'inline' 时，强行改为 inline-flex 保证图标居中 */
+        #a_download_stream[style*="inline"] { 
+            display: inline-flex !important; align-items: center; gap: 6px; 
+            padding: 8px 16px; background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.4); 
+            border-radius: 12px; color: #E9D5FF; transition: all 0.2s; font-size: 13px; font-weight: 500;
+        }
+        #a_download_stream[style*="inline"]:hover { background: rgba(139, 92, 246, 0.3); box-shadow: 0 0 15px rgba(139, 92, 246, 0.3); }
+
+        /* ================= 动态生成的对话框样式 ================= */
+        .msg { display: flex; gap: 16px; margin-bottom: 24px; animation: msgFadeIn 0.5s ease-out; }
+        @keyframes msgFadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .role {
+            flex-shrink: 0; width: 44px; height: 44px; border-radius: 16px;
+            display: flex; align-items: center; justify-content: center; font-size: 16px;
+            background: linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0.02));
+            border: 1px solid rgba(255,255,255,0.1); color: #E2E8F0;
+            backdrop-filter: blur(10px); box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+        .msg:nth-child(even) .role {
+            background: linear-gradient(135deg, #818CF8, #C084FC); color: white;
+            box-shadow: 0 4px 15px rgba(192, 132, 252, 0.3); border: none;
+        }
+        .text {
+            flex: 1; position: relative;
+            background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(12px);
+            padding: 16px 20px; border-radius: 4px 20px 20px 20px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            line-height: 1.7; font-size: 15px; white-space: pre-wrap; word-break: break-word; color: #F1F5F9; font-weight: 300;
+        }
+        .msg:nth-child(even) .text {
+            border-radius: 20px 4px 20px 20px; background: rgba(139, 92, 246, 0.05); border-color: rgba(192, 132, 252, 0.2);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-6 lg:p-8">
+
+<div class="aurora-bg">
+    <div class="blob blob-1"></div><div class="blob blob-2"></div><div class="blob blob-3"></div>
+</div>
+
+<div class="max-w-[1500px] mx-auto h-[calc(100vh-4rem)] flex flex-col lg:flex-row gap-8 relative z-10">
+
+    <div class="w-full lg:w-[460px] flex flex-col gap-6 flex-shrink-0 h-full">
+        
+        <div class="glass-card p-6 flex items-center gap-5">
+            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-400 to-fuchsia-400 flex items-center justify-center shadow-[0_4px_20px_rgba(192,132,252,0.4)] text-white text-2xl animate-float">
+                <i class="fa-solid fa-microphone-lines"></i>
+            </div>
+            <div>
+                <h1 class="text-2xl font-semibold text-white tracking-wide">CosyVoice <span class="font-light opacity-80">AI</span></h1>
+                <p class="text-xs text-indigo-200 mt-1 opacity-80 tracking-widest uppercase">Neural Audio Synthesis</p>
+            </div>
+        </div>
+
+        <div class="glass-card p-6 relative overflow-hidden shrink-0">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-sm font-medium text-slate-100 flex items-center gap-2">
+                    <div class="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-xs"><i class="fa-solid fa-cloud-arrow-up text-indigo-300"></i></div>
+                    声纹特征录入
+                </h2>
+            </div>
+            
+            <div class="flex flex-col gap-4">
+                <div class="flex gap-3">
+                    <div class="relative flex-1">
+                        <input type="file" id="reg_file" accept="audio/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"/>
+                        <div class="dream-input w-full h-11 flex items-center justify-center gap-2 text-sm text-slate-300 hover:bg-white/5 cursor-pointer">
+                            <i class="fa-solid fa-folder-open opacity-70"></i> 选择本地音频
+                        </div>
+                    </div>
+                    <input type="text" id="reg_spk" placeholder="声纹 ID (选填)" class="dream-input px-4 w-32 text-sm text-center"/>
+                </div>
+                
+                <textarea id="reg_text" rows="2" placeholder="参考文本（留空则系统自动进行 ASR 识别）..." class="dream-input p-4 text-sm resize-none"></textarea>
+                
+                <div class="flex gap-3 mt-1">
+                    <button id="btn_upload" class="btn-dream flex-1 h-11 rounded-xl text-sm"><i class="fa-solid fa-arrow-up-from-bracket mr-1"></i> 立即注册</button>
+                    <button id="btn_mic_start" class="btn-glass flex-1 h-11 rounded-xl text-sm"><i class="fa-solid fa-microphone mr-1"></i> 实时录音</button>
+                    <button id="btn_mic_stop" disabled class="btn-glass w-12 h-11 rounded-xl"><i class="fa-solid fa-stop text-rose-300"></i></button>
+                </div>
+
+                <div class="mt-2 space-y-2">
+                    <audio id="rec_preview" controls class="w-full h-10 opacity-70 hover:opacity-100 rounded-xl" style="display:none; color-scheme: dark;"></audio>
+                    <div class="text-xs text-slate-300 bg-black/20 p-3 rounded-xl border border-white/5 flex items-start gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles text-indigo-300 mt-0.5"></i>
+                        <span id="asr_show" class="empty:after:content-['等待识别结果...'] empty:opacity-50 leading-relaxed"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-card p-6 flex-1 flex flex-col min-h-0">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-sm font-medium text-slate-100 flex items-center gap-2">
+                    <div class="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-xs"><i class="fa-solid fa-users text-fuchsia-300"></i></div>
+                    声纹库矩阵
+                </h2>
+                <button id="btn_refresh" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors">
+                    <i class="fa-solid fa-rotate-right text-xs"></i>
+                </button>
+            </div>
+            
+            <select id="spk_select" class="dream-input rounded-xl px-4 py-3 text-sm w-full mb-4 appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23cbd5e1%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')] bg-[length:10px_10px] bg-[position:96%_center] bg-no-repeat"></select>
+            
+            <div id="spk_list" class="flex-1 overflow-y-auto pr-2 pb-2">
+                </div>
+        </div>
+    </div>
+
+    <div class="flex-1 flex flex-col gap-6 min-w-0 h-full">
+        
+        <div class="glass-card flex-1 flex flex-col overflow-hidden relative">
+            
+            <div class="px-8 py-5 border-b border-white/5 flex flex-wrap items-center justify-between gap-4 bg-white/[0.02]">
+                <div class="flex items-center gap-3">
+                    <div class="relative flex h-2.5 w-2.5">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                      <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-indigo-500"></span>
+                    </div>
+                    <h2 class="text-base font-medium text-white tracking-wide">对话核心引擎</h2>
+                    <span id="chat_conv_id" class="px-2 py-0.5 rounded text-[10px] font-mono bg-white/10 text-slate-300 empty:hidden"></span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <select id="chat_spk_select" class="dream-input rounded-lg px-3 py-1.5 text-xs w-36 appearance-none bg-transparent"></select>
+                    <button id="chat_btn_new" class="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-lg transition-colors"><i class="fa-solid fa-sparkles mr-1 text-fuchsia-300"></i>新会话</button>
+                </div>
+            </div>
+
+            <div class="px-8 py-3 bg-black/20 border-b border-white/5">
+                <textarea id="chat_sys_prompt" rows="1" placeholder="设定 AI 角色属性（System Prompt）..." class="w-full bg-transparent border-none text-sm text-slate-400 focus:text-slate-200 outline-none resize-none transition-all overflow-hidden focus:h-12" onfocus="this.rows=2" onblur="this.rows=1"></textarea>
+            </div>
+
+            <div id="chat_panel" class="flex-1 overflow-y-auto p-8 relative">
+                </div>
+
+            <div class="px-8 py-2 bg-white/[0.02] border-t border-white/5 flex items-center justify-between text-xs">
+                <div class="flex items-center gap-2 text-slate-400">
+                    <i id="asr_radar" class="fa-solid fa-microphone-lines text-slate-500"></i>
+                    <span id="chat_asr_hint">监听休眠中</span>
+                    <span id="chat_asr_partial" class="ml-2 text-indigo-300"></span>
+                </div>
+                <label class="flex items-center gap-2 cursor-pointer text-slate-400 hover:text-slate-200">
+                    <input type="checkbox" id="chat_auto_send" checked class="accent-indigo-500 w-3 h-3"/>
+                    <span>语音结束自动发送</span>
+                </label>
+            </div>
+
+            <div class="p-6 bg-black/30 backdrop-blur-md">
+                <div class="flex flex-col sm:flex-row gap-4">
+                    <textarea id="chat_user_input" rows="2" placeholder="与 AI 交流... (回车发送)" class="dream-input p-4 text-sm flex-1 resize-none rounded-2xl"></textarea>
+                    
+                    <div class="flex sm:flex-col gap-3 w-full sm:w-36">
+                        <button id="chat_btn_send" class="btn-dream flex-1 sm:flex-none h-12 rounded-2xl text-sm shadow-[0_4px_15px_rgba(139,92,246,0.3)]">
+                            <i class="fa-solid fa-paper-plane mr-1"></i> 发送
+                        </button>
+                        <div class="flex gap-3 flex-1 sm:flex-none h-12">
+                            <button id="chat_btn_stop_tts" class="btn-glass flex-1 rounded-xl flex items-center justify-center hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/30 transition-all" title="停止播报">
+                                <i class="fa-solid fa-circle-stop"></i>
+                            </button>
+                            <button id="chat_btn_mic" class="btn-glass flex-1 rounded-xl flex items-center justify-center hover:bg-indigo-500/20 hover:text-indigo-300 hover:border-indigo-500/30 transition-all" title="语音输入">
+                                <i class="fa-solid fa-microphone"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="hidden">
+                    <button id="chat_btn_perm"></button><button id="chat_btn_end"></button><button id="chat_btn_stop_mic"></button>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-card p-6 relative flex flex-col gap-4">
+            <h2 class="text-sm font-medium text-slate-100 flex items-center gap-2">
+                <div class="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-xs"><i class="fa-solid fa-file-audio text-indigo-300"></i></div>
+                长文本直转语音生成
+            </h2>
+            
+            <textarea id="tts_text" rows="3" placeholder="在这里输入需要合成的长文本..." class="dream-input p-4 text-sm w-full resize-none rounded-xl"></textarea>
+            
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div class="flex gap-3 shrink-0">
+                    <button id="btn_synth_stream" class="btn-dream px-6 h-[44px] rounded-xl text-sm font-medium"><i class="fa-solid fa-play mr-2"></i>流式合成</button>
+                    <button id="btn_synth" class="btn-glass px-5 h-[44px] rounded-xl text-sm">普通生成</button>
+                    <button id="btn_stop_stream" class="btn-glass px-5 h-[44px] rounded-xl text-rose-300 hover:bg-rose-500/20 hover:border-rose-500/30"><i class="fa-solid fa-stop"></i></button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <a id="a_download_stream" download="stream.wav" style="display: none;"><i class="fa-solid fa-download"></i> 下载音频</a>
+                    <audio id="audio_out" controls style="display:none;"></audio>
+                    <audio id="audio_out_stream" controls style="display:none;"></audio>
+                </div>
+            </div>
+            
+            <div class="hidden">
+                <span id="show_prompt"></span><span id="show_segs"></span><span id="show_req"></span><span id="show_id"></span><div id="log"></div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    // 【UI 附加小逻辑】：监听 ASR 状态，改变小图标颜色，不影响主逻辑
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            if (mutation.target.id === 'chat_asr_hint') {
+                const text = mutation.target.textContent;
+                const radar = document.getElementById('asr_radar');
+                if (text.includes('识别中')) {
+                    radar.classList.add('fa-fade', 'text-indigo-400');
+                    radar.classList.remove('text-slate-500');
+                } else {
+                    radar.classList.remove('fa-fade', 'text-indigo-400');
+                    radar.classList.add('text-slate-500');
+                }
+            }
+        });
+    });
+    observer.observe(document.getElementById('chat_asr_hint'), { childList: true });
+
+    // 公共日志函数：写入 TTS 合成区域的日志
+    const log = (...a) => {
+        const el = document.getElementById('log');
+        el.textContent += a.join(' ') + "\n";
+        el.scrollTop = el.scrollHeight;
+    };
+
+    // ===== 说话人管理逻辑 =====
+    const asrSpan = document.getElementById('asr_show');
+    const showPrompt = document.getElementById('show_prompt');
+    const showSegs = document.getElementById('show_segs');
+    const showReq = document.getElementById('show_req');
+    const showId = document.getElementById('show_id');
+    const spkSelect = document.getElementById('spk_select');
+    const chatSpkSelect = document.getElementById('chat_spk_select');
+    const a1 = document.getElementById('audio_out');
+    const a2 = document.getElementById('audio_out_stream');
+    const aLink = document.getElementById('a_download_stream');
+
+    // 加载已注册说话人列表，并同步到两个 select
+    async function fetchSpeakers() {
+        try {
+            const r = await fetch('/speakers');
+            if (!r.ok) throw new Error(await r.text());
+            const j = await r.json();
+            const items = Array.isArray(j.items) ? j.items : [];
+            const list = document.getElementById('spk_list');
+            list.innerHTML = '';
+            spkSelect.innerHTML = '';
+            chatSpkSelect.innerHTML = '';
+            // 填充下拉列表
+            for (const it of items) {
+                const opt1 = document.createElement('option');
+                opt1.value = it.spk_id;
+                opt1.textContent = it.spk_id + (it.prompt_text ? ` — ${it.prompt_text.slice(0, 20)}` : '');
+                spkSelect.appendChild(opt1);
+                const opt2 = opt1.cloneNode(true);
+                chatSpkSelect.appendChild(opt2);
+            }
+            // 更新当前合成使用的 ID 显示
+            if (spkSelect.value) {
+                showId.textContent = spkSelect.value;
+            } else {
+                showId.textContent = '';
+            }
+            // 生成列表，每行可编辑 spk_id 和 prompt_text
+            for (const it of items) {
+                const div = document.createElement('div');
+                div.className = 'item';
+                // 可编辑 spk_id
+                const idInput = document.createElement('input');
+                idInput.value = it.spk_id;
+                idInput.style.width = '150px';
+                // prompt_text 输入框
+                const txt = document.createElement('input');
+                txt.value = it.prompt_text || '';
+                txt.style.flex = '1';
+                // 保存按钮 (UI 美化了里面的图标)
+                const btnSave = Object.assign(document.createElement('button'), {innerHTML: '<i class="fa-solid fa-check"></i>'});
+                const btnDel = Object.assign(document.createElement('button'), {innerHTML: '<i class="fa-solid fa-trash"></i>'});
+                btnSave.onclick = async () => {
+                    const newId = idInput.value.trim();
+                    const newPrompt = txt.value;
+                    if (!newId) { alert('spk_id 不能为空'); return; }
+                    // 如果 ID 未变，只更新 prompt_text
+                    if (newId === it.spk_id) {
+                        await fetch('/speakers/' + it.spk_id, {
+                            method: 'PUT',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({prompt_text: newPrompt})
+                        });
+                        log('更新 prompt_text：', it.spk_id);
+                    } else {
+                        // 调用 rename 接口
+                        await fetch('/speakers/' + it.spk_id + '/rename', {
+                            method: 'PUT',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({new_id: newId, prompt_text: newPrompt})
+                        });
+                        log('修改 ID：', it.spk_id, '→', newId);
+                    }
+                    fetchSpeakers();
+                };
+                btnDel.onclick = async () => {
+                    if (!confirm('确认删除 ' + it.spk_id + ' ?')) return;
+                    await fetch('/speakers/' + it.spk_id, {method: 'DELETE'});
+                    fetchSpeakers();
+                    log('已删除：', it.spk_id);
+                };
+                div.append(idInput, txt, btnSave, btnDel);
+                list.appendChild(div);
+            }
+        } catch (e) {
+            log('获取 /speakers 失败：', e);
+        }
+    }
+    document.getElementById('btn_refresh').onclick = fetchSpeakers;
+    fetchSpeakers();
+
+    // 当选择说话人时，更新当前 ID 显示
+    spkSelect.addEventListener('change', () => {
+        showId.textContent = spkSelect.value || '';
+    });
+
+    // ===== 注册上传/录音 =====
+    document.getElementById('btn_upload').onclick = async () => {
+        const f = document.getElementById('reg_file').files[0];
+        const spk = document.getElementById('reg_spk').value.trim();
+        const ptxt = document.getElementById('reg_text').value.trim();
+        if (!f) return alert('请选择音频');
+        const fd = new FormData();
+        fd.append('audio', f);
+        if (spk) fd.append('spk_id', spk);
+        if (ptxt) fd.append('prompt_text', ptxt);
+        log('开始注册上传...');
+        const r = await fetch('/speakers/register', {method: 'POST', body: fd});
+        if (!r.ok) {
+            log('注册失败：', await r.text());
+            return;
+        }
+        const j = await r.json();
+        log('注册成功 spk_id=', j.spk_id, ' 文本=', j.prompt_text || '(空)');
+        asrSpan.textContent = j.prompt_text || '';
+        fetchSpeakers();
+    };
+
+    let rec = null, recChunks = [];
+    const recAudio = document.getElementById('rec_preview');
+    document.getElementById('btn_mic_start').onclick = async () => {
+        try {
+            const pick = () => {
+                const c = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', ''];
+                for (const t of c) {
+                    if (!t) return '';
+                    if (MediaRecorder.isTypeSupported(t)) return t;
+                }
+                return '';
+            };
+            const mime = pick();
+            const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+            rec = new MediaRecorder(stream, mime ? {mimeType: mime} : undefined);
+            recChunks = [];
+            rec.ondataavailable = e => {
+                if (e.data.size > 0) recChunks.push(e.data);
+            };
+            rec.onstop = async () => {
+                const blob = new Blob(recChunks, {type: rec.mimeType || 'audio/webm'});
+                recAudio.src = URL.createObjectURL(blob);
+                recAudio.style.display = 'block';
+                const spk = document.getElementById('reg_spk').value.trim();
+                const ptxt = document.getElementById('reg_text').value.trim();
+                const fd = new FormData();
+                fd.append('audio', blob, (rec.mimeType?.includes('mp4') ? 'mic.m4a' : 'mic.webm'));
+                if (spk) fd.append('spk_id', spk);
+                if (ptxt) fd.append('prompt_text', ptxt);
+                log('上传录音注册...');
+                const r = await fetch('/speakers/register', {method: 'POST', body: fd});
+                if (!r.ok) {
+                    log('注册失败：', await r.text());
+                    return;
+                }
+                const j = await r.json();
+                log('注册成功 spk_id=', j.spk_id);
+                asrSpan.textContent = j.prompt_text || '';
+                fetchSpeakers();
+            };
+            rec.start();
+            document.getElementById('btn_mic_start').disabled = true;
+            document.getElementById('btn_mic_stop').disabled = false;
+            log('录音中...');
+        } catch (e) {
+            alert('麦克风不可用：' + e);
+            log('麦克风异常', e);
+        }
+    };
+    document.getElementById('btn_mic_stop').onclick = () => {
+        try {
+            rec.stop();
+        } catch {
+        }
+        document.getElementById('btn_mic_start').disabled = false;
+        document.getElementById('btn_mic_stop').disabled = true;
+    };
+
+    // ===== 非流式 TTS =====
+    document.getElementById('btn_synth').onclick = async () => {
+        const spk_id = spkSelect.value;
+        if (!spk_id) return alert('请先注册说话人');
+        const text = document.getElementById('tts_text').value.trim();
+        if (!text) return alert('请输入文本');
+        const fd = new FormData();
+        fd.append('spk_id', spk_id);
+        fd.append('text', text);
+        log('开始非流式合成...');
+        const r = await fetch('/synthesize', {method: 'POST', body: fd});
+        if (!r.ok) {
+            log('失败：', await r.text());
+            return;
+        }
+        showReq.textContent = r.headers.get('X-Request-ID') || '';
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        a1.src = url;
+        a1.style.display = 'block';
+        try {
+            await a1.play();
+        } catch {
+        }
+        log('非流式完成。');
+    };
+
+    // ===== 帧化按句流 TTS =====
+    class PCMStreamer {
+        constructor(sampleRate) {
+            this.sr = sampleRate || 22050;
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)({
+                sampleRate: this.sr,
+                latencyHint: 'interactive'
+            });
+            this.playhead = this.ctx.currentTime + 0.05;
+            this.closed = false;
+        }
+        pushSentence(u8) {
+            if (this.closed) return;
+            const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+            const samples = Math.floor(u8.length / 2);
+            const f32 = new Float32Array(samples);
+            for (let i = 0; i < samples; i++) {
+                const s = dv.getInt16(i * 2, true);
+                f32[i] = s / 32768;
+            }
+            const buf = this.ctx.createBuffer(1, f32.length, this.sr);
+            buf.copyToChannel(f32, 0);
+            const src = this.ctx.createBufferSource();
+            src.buffer = buf;
+            src.connect(this.ctx.destination);
+            const when = Math.max(this.playhead, this.ctx.currentTime + 0.005);
+            src.start(when);
+            this.playhead = when + buf.duration;
+        }
+        async stop() {
+            try { await this.ctx.close(); } catch {}
+            this.closed = true;
+        }
+        async finish() {
+            const remain = Math.max(0, this.playhead - this.ctx.currentTime);
+            await new Promise(r => setTimeout(r, (remain + 0.03) * 1000));
+            try { await this.ctx.close(); } catch {}
+            this.closed = true;
+        }
+    }
+    class FrameReader {
+        constructor(onSentence) {
+            this.buf = new Uint8Array(0);
+            this.onSentence = onSentence;
+            this.MAGIC = [0x56, 0x53, 0x45, 0x47]; // 'VSEG'
+        }
+        _concat(a, b) {
+            const o = new Uint8Array(a.length + b.length);
+            o.set(a, 0);
+            o.set(b, a.length);
+            return o;
+        }
+        _looksLikeHeader(b, off = 0) {
+            return b[off] === this.MAGIC[0] && b[off + 1] === this.MAGIC[1] && b[off + 2] === this.MAGIC[2] && b[off + 3] === this.MAGIC[3];
+        }
+        feed(chunk) {
+            if (!(chunk && chunk.length)) return;
+            this.buf = this._concat(this.buf, chunk);
+            while (this.buf.length >= 8) {
+                if (!this._looksLikeHeader(this.buf, 0)) {
+                    this.buf = this.buf.slice(1);
+                    continue;
+                }
+                const len = (this.buf[4]) | (this.buf[5] << 8) | (this.buf[6] << 16) | (this.buf[7] << 24) >>> 0;
+                if (this.buf.length < 8 + len) break;
+                const sent = this.buf.slice(8, 8 + len);
+                this.buf = this.buf.slice(8 + len);
+                try { this.onSentence(sent); } catch (e) { console.error(e); }
+            }
+        }
+    }
+    let controller = null, reader = null, streaming = false, player = null;
+    document.getElementById('btn_stop_stream').onclick = async () => {
+        if (controller) try { controller.abort(); } catch {}
+        if (reader) try { await reader.cancel(); } catch {}
+        if (player) await player.stop();
+        streaming = false;
+        log('已停止流式播放。');
+    };
+    document.getElementById('btn_synth_stream').onclick = async () => {
+        const spk_id = spkSelect.value;
+        if (!spk_id) return alert('请先注册说话人');
+        const text = document.getElementById('tts_text').value.trim();
+        if (!text) return alert('请输入文本');
+        if (streaming) {
+            await document.getElementById('btn_stop_stream').onclick();
+        }
+        a2.removeAttribute('src');
+        a2.style.display = 'none';
+        aLink.style.display = 'none';
+        const fd = new FormData();
+        fd.append('spk_id', spk_id);
+        fd.append('text', text);
+        log('开始流式合成（按标点切句 → 帧化逐句播放）...');
+        controller = new AbortController();
+        const t0 = performance.now();
+        const resp = await fetch('/synthesize_stream?framed=1', {method: 'POST', body: fd, signal: controller.signal});
+        if (!resp.ok) {
+            log('失败：', await resp.text());
+            return;
+        }
+        const sr = parseInt(resp.headers.get('X-Sample-Rate') || '22050', 10);
+        const segs = parseInt(resp.headers.get('X-Segments') || '1', 10);
+        const reqId = resp.headers.get('X-Request-ID') || '';
+        const asrB64 = resp.headers.get('X-ASR-Text-B64') || '';
+        try { showPrompt.textContent = atob(asrB64); } catch {}
+        showSegs.textContent = String(segs);
+        showReq.textContent = reqId;
+        player = new PCMStreamer(sr);
+        reader = resp.body.getReader();
+        streaming = true;
+        // 先定义 recFrames 和 firstLogged，再创建 FrameReader
+        const recFrames = [];
+        let firstLogged = false;
+        const frameReader = new FrameReader((u8Sentence) => {
+            player.pushSentence(u8Sentence);
+            recFrames.push(u8Sentence);
+            if (!firstLogged) {
+                firstLogged = true;
+                log('首句到达，用时：' + ((performance.now() - t0) / 1000).toFixed(2) + 's', ' | 采样率=', sr, ' | 段数=', segs);
+            }
+        });
+        while (streaming) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            if (!(value && value.byteLength)) continue;
+            frameReader.feed(new Uint8Array(value));
+        }
+        await player.finish();
+        streaming = false;
+        const totalLen = recFrames.reduce((s, b) => s + b.length, 0);
+        const wavHeaderBytes = (sampleRate, numSamples) => {
+            const bytesPerSample = 2, numChannels = 1, blockAlign = numChannels * bytesPerSample;
+            const byteRate = sampleRate * blockAlign, dataSize = numSamples * bytesPerSample;
+            const buf = new ArrayBuffer(44), v = new DataView(buf);
+            const w16 = (o, d) => v.setUint16(o, d, true), w32 = (o, d) => v.setUint32(o, d, true);
+            const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+            ws(0, 'RIFF');
+            w32(4, 36 + dataSize);
+            ws(8, 'WAVE');
+            ws(12, 'fmt ');
+            w32(16, 16);
+            w16(20, 1);
+            w16(22, numChannels);
+            w32(24, sampleRate);
+            w32(28, byteRate);
+            w16(32, blockAlign);
+            w16(34, 8 * bytesPerSample);
+            ws(36, 'data');
+            w32(40, dataSize);
+            return new Uint8Array(buf);
+        };
+        const pcmAll = new Uint8Array(totalLen);
+        { let off = 0; for (const u of recFrames) { pcmAll.set(u, off); off += u.length; } }
+        const header = wavHeaderBytes(sr, Math.floor(totalLen / 2));
+        const blob = new Blob([header, pcmAll], {type: 'audio/wav'});
+        const url = URL.createObjectURL(blob);
+        aLink.href = url; aLink.style.display = 'inline';
+        a2.src = url; a2.style.display = 'block';
+        log('流式完成，总字节=', totalLen);
+    };
+
+    // ===== 聊天逻辑 =====
+    const chatPanel = document.getElementById('chat_panel');
+    const chatInput = document.getElementById('chat_user_input');
+    const chatSysPrompt = document.getElementById('chat_sys_prompt');
+    const chatConvEl = document.getElementById('chat_conv_id');
+    let chatUserId = null;
+    let chatAssistantRow = null;
+    let chatStreaming = false;
+    let chatController = null;
+    let chatReader = null;
+    let chatPlayer = null;
+    let chatWs = null;
+    let chatWsOpen = false;
+    let chatAudioCtx = null;
+    let chatWorkletNode = null;
+    let chatSpeaking = true;
+
+    // 专用于文本聊天的 WS（接收 llm_partial），与 talk/ws 分离
+    let chatMsgWs = null;
+    let chatMsgWsOpen = false;
+
+    // 随机生成一个简短的 user_id，用于分隔不同会话
+    function genUserId() {
+        return 'u-' + Math.random().toString(36).substring(2, 10);
+    }
+
+    // 追加聊天消息到界面；如果是 assistant，则保存元素以便动态更新
+    function chatAddMsg(role, text) {
+        const row = document.createElement('div');
+        row.className = 'msg';
+        const roleEl = document.createElement('div');
+        roleEl.className = 'role';
+        roleEl.innerHTML = (role === 'user' ? '<i class="fa-solid fa-user"></i>' : '<i class="fa-solid fa-robot"></i>'); // UI 美化了头像
+        const textEl = document.createElement('div');
+        textEl.className = 'text';
+        textEl.textContent = text;
+        row.append(roleEl, textEl);
+        chatPanel.appendChild(row);
+        chatPanel.scrollTop = chatPanel.scrollHeight;
+        if (role === 'assistant') {
+            chatAssistantRow = textEl;
+        }
+    }
+
+    // 发送文本到大模型，并启用 TTS 流式返回
+    async function chatSendMessage(msg) {
+        if (!msg) return;
+        const spk = chatSpkSelect.value;
+        if (!spk) { alert('请选择说话人'); return; }
+        chatAddMsg('user', msg);
+        chatInput.value = '';
+        // 如果没有 userId，新会话时生成一个
+        if (!chatUserId) chatUserId = genUserId();
+        // 调用 /chat/start 更新系统 prompt
+        const fdStart = new FormData();
+        fdStart.append('user_id', chatUserId);
+        fdStart.append('system_prompt', chatSysPrompt.value || '');
+        try { await fetch('/chat/start', {method: 'POST', body: fdStart}); } catch {}
+        // 若文本 WS 尚未建立，且当前未启用语音会话，则建立并注册 user_id
+        // 当使用语音聊天时（chatWsOpen 为 true），token 会通过 talk/ws 推送，无需建立 chatMsgWs
+        if (!chatWsOpen && !chatMsgWsOpen) {
+            const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+            chatMsgWs = new WebSocket(`${proto}://${location.host}/chat/ws`);
+            chatMsgWs.binaryType = 'arraybuffer';
+            chatMsgWs.onopen = () => {
+                chatMsgWsOpen = true;
+                try {
+                    chatMsgWs.send(JSON.stringify({type: 'start', user_id: chatUserId}));
+                } catch {}
+            };
+            chatMsgWs.onmessage = (ev) => {
+                try {
+                    const o = JSON.parse(ev.data);
+                    if (o.type === 'llm_partial') {
+                        if (chatAssistantRow) {
+                            chatAssistantRow.textContent += o.text || '';
+                            chatPanel.scrollTop = chatPanel.scrollHeight;
+                        }
+                    } else if (o.type === 'interrupted') {
+                        // no-op
+                    }
+                } catch {}
+            };
+            chatMsgWs.onclose = () => {
+                chatMsgWsOpen = false;
+            };
+        }
+
+        // 发起流式合成请求
+        const fd = new FormData();
+        fd.append('spk_id', spk);
+        fd.append('user_id', chatUserId);
+        fd.append('user_text', msg);
+        // 创建一行 assistant 消息占位符
+        chatAddMsg('assistant', '');
+        chatStreaming = true;
+        chatController = new AbortController();
+        let resp;
+        try {
+            resp = await fetch('/chat/ask_tts_stream', {method: 'POST', body: fd, signal: chatController.signal});
+        } catch (e) {
+            chatStreaming = false;
+            chatController = null;
+            if (!/Abort/.test(e.name)) alert('请求异常：' + e);
+            return;
+        }
+        if (!resp.ok) {
+            const txt = await resp.text();
+            chatAssistantRow.textContent = `【接口错误】${txt}`;
+            chatStreaming = false;
+            return;
+        }
+        // 播放语音：解析采样率并构造 PCMStreamer
+        const sr = parseInt(resp.headers.get('X-Sample-Rate') || '24000', 10);
+        chatPlayer = new PCMStreamer(sr);
+        chatReader = resp.body.getReader();
+        const frameReader = new FrameReader((u8Sentence) => {
+            chatPlayer.pushSentence(u8Sentence);
+        });
+        // 读取流
+        (async () => {
+            while (chatStreaming) {
+                const {done, value} = await chatReader.read();
+                if (done) break;
+                if (value && value.byteLength) frameReader.feed(new Uint8Array(value));
+            }
+            await chatPlayer.finish();
+            chatStreaming = false;
+            // 流式合成结束后，等待下一轮识别
+        })();
+    }
+
+    // 绑定发送按钮
+    document.getElementById('chat_btn_send').onclick = () => {
+        const msg = chatInput.value.trim();
+        if (!msg) return;
+        chatSendMessage(msg);
+    };
+
+    // 允许在文本框按 Enter 直接发送
+    chatInput.addEventListener('keydown', (ev) => {
+        // 不带任意修饰键的回车直接发送，带 Shift/Ctrl/Alt/Meta 时插入换行
+        if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+            ev.preventDefault();
+            const m = chatInput.value.trim();
+            if (m) chatSendMessage(m);
+        }
+    });
+    // 新会话：生成新的 userId，清空聊天记录和会话 id 显示
+    document.getElementById('chat_btn_new').onclick = () => {
+        chatUserId = null;
+        chatConvEl.textContent = '';
+        chatPanel.innerHTML = '';
+        chatAssistantRow = null;
+        // 关闭文本 WS
+        if (chatMsgWsOpen && chatMsgWs) {
+            try { chatMsgWs.close(); } catch {}
+            chatMsgWsOpen = false;
+        }
+    };
+    // 停止回答：中断正在进行的流式 TTS
+    document.getElementById('chat_btn_stop_tts').onclick = async () => {
+        if (chatController) try { chatController.abort(); } catch {}
+        chatStreaming = false;
+        if (chatPlayer) await chatPlayer.stop();
+        try { chatWs && chatWs.send(JSON.stringify({type: 'interrupt'})); } catch {}
+        // 同步给文本 WS 一个中断信号，用于文本模式
+        try { chatMsgWsOpen && chatMsgWs && chatMsgWs.send(JSON.stringify({type: 'interrupt'})); } catch {}
+        // 停止流式回答后不处理正在输出过程中识别的语音，等待新的语音输入
+    };
+
+    // ===== 语音识别 (ASR) 逻辑 =====
+    const chatAsrHint = document.getElementById('chat_asr_hint');
+    const chatAsrView = document.getElementById('chat_asr_partial');
+    const chatAutoSend = document.getElementById('chat_auto_send');
+
+    // 语音下采样工作单元代码，与 app_voice_dify 相同
+    const WORKLET_CODE = `
+      class Down16k extends AudioWorkletProcessor{
+        constructor(){ super(); this.step = sampleRate/16000; this.frac=0; this.buf=[]; }
+        process(inputs){
+          const ch = inputs[0][0]; if(!ch) return true;
+          while(this.frac < ch.length){
+            const i0=Math.floor(this.frac), i1=Math.min(i0+1,ch.length-1);
+            const w=this.frac-i0; const s=ch[i0]*(1-w)+ch[i1]*w; const v=Math.max(-1,Math.min(1,s));
+            this.buf.push(v);
+            if(this.buf.length>=320){ const i16=new Int16Array(320); for(let k=0;k<320;k++){let x=this.buf[k]; i16[k]=(x<0?x*0x8000:x*0x7fff)|0;}
+              this.port.postMessage(i16); this.buf=this.buf.slice(320); }
+            this.frac += this.step;
+          }
+          this.frac -= ch.length; return true;
+        }
+      }
+      registerProcessor('Down16k', Down16k);
+    `;
+    async function chatEnsureWorklet() {
+        if (chatAudioCtx && chatAudioCtx.state !== 'closed') return;
+        chatAudioCtx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 48000});
+        const blob = new Blob([WORKLET_CODE], {type: 'application/javascript'});
+        await chatAudioCtx.audioWorklet.addModule(URL.createObjectURL(blob));
+    }
+    document.getElementById('chat_btn_perm').onclick = async () => {
+        try {
+            const s = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+            s.getTracks().forEach(t => t.stop());
+            alert('麦克风授权成功');
+        } catch (e) {
+            alert('授权失败：' + e.name + ' - ' + e.message);
+        }
+    };
+    
+    // UI 按钮绑定修改
+    const btnMic = document.getElementById('chat_btn_mic');
+    btnMic.onclick = async () => {
+        if (chatWsOpen) { // stop
+            try { chatWs && chatWs.send(JSON.stringify({type: 'stop'})); } catch {}
+            try { chatWorkletNode && chatWorkletNode.disconnect(); } catch {}
+            try { chatAudioCtx && await chatAudioCtx.close(); } catch {}
+            try { chatWs && chatWs.close(); } catch {}
+            chatWsOpen = false;
+            chatSpeaking = false;
+            btnMic.innerHTML = '<i class="fa-solid fa-microphone"></i>'; // UI 恢复原状
+            chatAsrHint.textContent = '监听休眠中';
+            chatAsrView.textContent = '';
+            return;
+        }
+        try {
+            await chatEnsureWorklet();
+            const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+            const src = chatAudioCtx.createMediaStreamSource(stream);
+            if (!chatUserId) chatUserId = genUserId();
+            chatWs = new WebSocket(((proto, host) => `${proto}://${host}/talk/ws`)(location.protocol === 'https:' ? 'wss' : 'ws', location.host));
+            chatWs.binaryType = 'arraybuffer';
+            chatWs.onopen = () => {
+                chatWsOpen = true;
+                chatSpeaking = true;
+                chatWs.send(JSON.stringify({type: 'start', user_id: chatUserId}));
+                chatAsrHint.textContent = '识别中...';
+                btnMic.innerHTML = '<i class="fa-solid fa-stop text-rose-400"></i>'; // UI 变成停止状态
+            };
+            chatWs.onclose = () => {
+                chatWsOpen = false;
+                chatSpeaking = false;
+                btnMic.innerHTML = '<i class="fa-solid fa-microphone"></i>'; // UI 恢复
+                chatAsrHint.textContent = '监听休眠中';
+            };
+            chatWs.onmessage = (ev) => {
+                try {
+                    const o = JSON.parse(ev.data);
+                    if (o.type === 'asr_partial') {
+                        chatAsrView.textContent = '💬 ' + (o.text || '');
+                    } else if (o.type === 'asr_final') {
+                        chatAsrView.textContent = '✅ ' + (o.text || '');
+                        const finalText = (o.text || '').trim();
+                        if (finalText) {
+                            // 更新输入框以便用户查看，但不在合成过程中发送给大模型
+                            chatInput.value = finalText;
+                            if (chatAutoSend.checked) {
+                                // 仅在当前未流式合成时发送识别结果；在流式合成时忽略
+                                if (!chatStreaming) {
+                                    chatSendMessage(finalText);
+                                }
+                            }
+                        }
+                        chatSpeaking = true;
+                    } else if (o.type === 'llm_partial') {
+                        // 大模型回复的部分文本，由后台通过 WS 推送
+                        if (chatAssistantRow) {
+                            // 追加文本
+                            chatAssistantRow.textContent += o.text || '';
+                            chatPanel.scrollTop = chatPanel.scrollHeight;
+                        }
+                    } else if (o.type === 'interrupted') {
+                        // 后端确认已中断
+                    }
+                } catch {}
+            };
+            // 发送 PCM 到后端
+            let bucket = [];
+            chatWorkletNode = new AudioWorkletNode(chatAudioCtx, 'Down16k');
+            chatWorkletNode.port.onmessage = (ev) => {
+                if (!chatWsOpen || !chatSpeaking) return;
+                bucket.push(new Int16Array(ev.data));
+                if (bucket.length >= 3) {
+                    const cat = new Int16Array(960);
+                    cat.set(bucket[0], 0);
+                    cat.set(bucket[1], 320);
+                    cat.set(bucket[2], 640);
+                    chatWs.send(cat.buffer);
+                    bucket.length = 0;
+                }
+            };
+            src.connect(chatWorkletNode);
+            chatWorkletNode.connect(chatAudioCtx.destination);
+        } catch (e) {
+            alert('麦克风不可用：' + (e.message || e));
+        }
+    };
+    document.getElementById('chat_btn_end').onclick = () => {
+        if (!chatWsOpen) return;
+        chatSpeaking = false;
+        // 结束一句，发送 end 信号给 ASR
+        try { chatWs.send(JSON.stringify({type: 'end'})); } catch {}
+    };
+    document.getElementById('chat_btn_stop_mic').onclick = async () => {
+        try { chatWs && chatWs.send(JSON.stringify({type: 'stop'})); } catch {}
+        try { chatWorkletNode && chatWorkletNode.disconnect(); } catch {}
+        try { chatAudioCtx && await chatAudioCtx.close(); } catch {}
+        try { chatWs && chatWs.close(); } catch {}
+        chatWsOpen = false;
+        chatSpeaking = false;
+        chatAsrHint.textContent = '监听休眠中';
+        btnMic.innerHTML = '<i class="fa-solid fa-microphone"></i>';
+    };
+</script>
+</body>
+</html>
