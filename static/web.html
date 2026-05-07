@@ -86,8 +86,24 @@
         .tab-content { display: none; animation: fadeIn 0.4s ease; }
         .tab-content.active { display: block; }
         .viewer-canvas { width: 100%; height: 360px; display: block; border-radius: 16px; background: radial-gradient(circle at center, rgba(30,41,59,0.8), rgba(2,6,23,0.95)); }
-        .emotion-video { width: 100%; border-radius: 16px; background: #000; min-height: 280px; }
-        .emotion-chart { width: 100%; min-height: 320px; }
+        .emotion-workbench.active { display: flex; flex-direction: column; width: 100%; min-height: calc(100vh - 210px); }
+        .emotion-stage-layout { display: grid; grid-template-columns: minmax(320px, 0.88fr) minmax(0, 2.12fr); gap: 24px; align-items: stretch; flex: 1; min-height: 0; }
+        .emotion-upload-card { position: sticky; top: 0; align-self: start; }
+        .emotion-results-layout { display: flex; flex-direction: column; min-height: 0; }
+        .emotion-media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .emotion-video-panel, .emotion-chart-panel { min-height: clamp(320px, 36vh, 460px); display: flex; flex-direction: column; }
+        .emotion-video { width: 100%; height: 100%; min-height: clamp(280px, 32vh, 420px); border-radius: 16px; background: #000; object-fit: contain; }
+        .emotion-chart { width: 100%; height: 100%; min-height: clamp(300px, 34vh, 420px); }
+        .emotion-timeline-shell { display: flex; flex-direction: column; min-height: clamp(280px, 28vh, 420px); flex: 1; }
+        .emotion-timeline-list { flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
+        @media (max-width: 1535px) {
+            .emotion-stage-layout { grid-template-columns: 1fr; }
+            .emotion-upload-card { position: relative; top: auto; }
+        }
+        @media (max-width: 1279px) {
+            .emotion-workbench.active { min-height: auto; }
+            .emotion-media-grid { grid-template-columns: 1fr; }
+        }
         .mini-chip { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:999px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); color:#cbd5e1; font-size:12px; }
         .scene-list-item { padding: 10px 12px; border-radius: 14px; cursor: pointer; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); color: #e2e8f0; transition: all .2s ease; }
         .scene-list-item:hover { background: rgba(34,211,238,0.08); border-color: rgba(34,211,238,0.3); }
@@ -1139,9 +1155,9 @@ Content-Type: application/json
                         </div>
                     </div>
 
-                    <div id="ws-map_view" class="tab-content space-y-6 max-w-6xl">
-                        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                            <div class="glass-card p-6 bg-black/10 xl:col-span-1">
+                    <div id="ws-map_view" class="tab-content emotion-workbench">
+                        <div class="emotion-stage-layout">
+                            <div class="glass-card p-6 bg-black/10 emotion-upload-card">
                                 <div class="flex items-center gap-3 mb-4">
                                     <div class="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-400/20 flex items-center justify-center text-rose-300 text-xl"><i class="fa-solid fa-wave-square"></i></div>
                                     <div>
@@ -1160,11 +1176,11 @@ Content-Type: application/json
                                 </div>
                             </div>
 
-                            <div class="glass-card p-6 bg-black/10 xl:col-span-2">
+                            <div class="glass-card p-6 bg-black/10 emotion-results-layout">
                                 <div class="flex items-center justify-between gap-3 mb-4">
                                     <div>
                                         <h3 class="text-xl font-semibold text-white">识别结果时间线</h3>
-                                        <p class="text-sm text-slate-400">展示时间戳对应的情绪值，便于后续接入情感地图和行为联动</p>
+                                        <p class="text-sm text-slate-400">改为全宽分析工作台布局，大屏下可更自然地展示多模态流水线、证据面板与时间线结果</p>
                                     </div>
                                 </div>
                                 <div id="emotion_summary" class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400 mb-4">上传视频后将显示分析摘要。</div>
@@ -1189,18 +1205,27 @@ Content-Type: application/json
                                     <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">视觉通道等待中。</div>
                                     <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">融合结果等待中。</div>
                                 </div>
-                                <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
-                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                                <div class="emotion-media-grid mb-4">
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 emotion-video-panel">
                                         <div class="text-sm text-slate-400 mb-3">视频预览</div>
                                         <video id="emotion_video_player" class="emotion-video" controls preload="metadata"></video>
                                     </div>
-                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 emotion-chart-panel">
                                         <div class="text-sm text-slate-400 mb-3">情绪曲线</div>
                                         <div id="emotion_chart" class="emotion-chart"></div>
                                     </div>
                                 </div>
-                                <div id="emotion_timeline_list" class="space-y-2 max-h-[360px] overflow-y-auto text-sm text-slate-300">
-                                    <div class="text-slate-500">尚未开始分析。</div>
+                                <div class="rounded-2xl border border-white/10 bg-black/20 p-4 emotion-timeline-shell">
+                                    <div class="flex items-center justify-between gap-3 mb-3">
+                                        <div>
+                                            <div class="text-sm text-slate-300">关键时间点时间线</div>
+                                            <div class="text-xs text-slate-500 mt-1">列表区域会随工作台剩余高度自动伸展，大屏下不再局限于固定 360px。</div>
+                                        </div>
+                                        <div class="mini-chip">Timeline</div>
+                                    </div>
+                                    <div id="emotion_timeline_list" class="emotion-timeline-list space-y-2 text-sm text-slate-300">
+                                        <div class="text-slate-500">尚未开始分析。</div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
