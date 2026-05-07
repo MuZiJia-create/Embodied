@@ -2655,14 +2655,16 @@ Content-Type: application/json
             if (synthSpeakerEcho) synthSpeakerEcho.textContent = spkId || '';
         }
 
-        function renderSpeakerSelectOptions(selectEl, items, emptyLabel) {
+        function renderSpeakerSelectOptions(selectEl, items, emptyLabel, { showPromptPreview = true } = {}) {
             if (!selectEl) return;
             if (!items.length) {
                 selectEl.innerHTML = `<option value="">${emptyLabel}</option>`;
                 return;
             }
             selectEl.innerHTML = items.map(item => {
-                const prompt = item.prompt_text ? ` - ${escapeHtml(String(item.prompt_text).slice(0, 18))}` : '';
+                const prompt = showPromptPreview && item.prompt_text
+                    ? ` - ${escapeHtml(String(item.prompt_text).slice(0, 18))}`
+                    : '';
                 return `<option value="${escapeHtml(item.spk_id)}">${escapeHtml(item.spk_id)}${prompt}</option>`;
             }).join('');
         }
@@ -2734,7 +2736,7 @@ Content-Type: application/json
                 const items = Array.isArray(parsed.data?.items) ? parsed.data.items : [];
                 const currentValue = preferredSpeakerId || ttsSpeakerSelect?.value || matrixSpeakerSelect?.value || chatSpeakerSelect?.value || '';
 
-                renderSpeakerSelectOptions(ttsSpeakerSelect, items, '暂无声纹，请先注册');
+                renderSpeakerSelectOptions(ttsSpeakerSelect, items, '暂无声纹，请先注册', { showPromptPreview: false });
                 renderSpeakerSelectOptions(matrixSpeakerSelect, items, '暂无声纹，请先注册');
                 renderSpeakerSelectOptions(chatSpeakerSelect, items, '暂无声纹，请先注册');
 
