@@ -2,6 +2,14 @@
 
 本地部署版说明。
 
+## 快速接手
+
+如果是新对话或新同事接手，建议先读：
+
+1. `README.md`
+2. `PROJECT_CONTEXT.md`
+3. `static/README.md`
+
 ## 结构
 
 - `serve0818.py`：FastAPI 启动入口与核心业务聚合文件
@@ -11,10 +19,12 @@
   - `voice_chat.py`：语音能力、说话人管理、聊天流与 WebSocket 接口
 - `static/`：静态资源目录
   - `index.html`：如存在则作为默认首页
-  - `web.html`：当前默认前端单页，根路由会优先回退到这里
+  - `web.html`：当前默认前端单页，当前主要维护页面
+  - `dreamLight.html`：语音模块参考页，核心能力已并入 `web.html`
 - `data/speakers/`：说话人数据目录
 - `DEPLOYMENT_LOG.md`：部署日志
 - `requirements.txt`：基于当前本地环境整理出的依赖清单
+- `PROJECT_CONTEXT.md`：当前项目状态快照，便于后续快速接手
 
 ## 本地运行
 
@@ -43,6 +53,18 @@ uvicorn serve0818:app --host 0.0.0.0 --port 7000 --reload
 - 一个 `FastAPI` 后端
 - 一个放在 `static/` 目录下的前端页面
 - 通过环境变量连接外部的 FunASR / CosyVoice / Dify 服务
+
+## 当前前端状态
+
+- 当前实际主页面是 `static/web.html`
+- `web.html` 中的“语音处理引擎”已经合并 `dreamLight` 的主要能力
+- 当前语音模块已包含：
+  - 普通合成
+  - 流式合成
+  - 流式打断
+  - 下载音频
+  - 声纹注册与矩阵库管理
+  - 语音聊天与麦克风实时识别
 
 ## 关键环境变量
 
