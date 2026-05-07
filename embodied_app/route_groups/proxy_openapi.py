@@ -190,6 +190,82 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
 
         return data
 
+    @app.post("/proxy/emotion/jobs")
+    async def proxy_emotion_create_job(file: UploadFile = File(...), _: Dict[str, Any] = Depends(verify_token)):
+        filename = (file.filename or "upload.mp4").strip() or "upload.mp4"
+        content_type = (file.content_type or "").strip()
+        if content_type and not content_type.startswith("video/"):
+            raise HTTPException(status_code=400, detail="请上传视频文件")
+
+        file_bytes = await file.read()
+        if not file_bytes:
+            raise HTTPException(status_code=400, detail="上传文件不能为空")
+
+        try:
+            resp = requests.post(
+                _proxy_join_url(EMOTION_SERVICE_BASE, "/api/analyze/jobs"),
+                files={"file": (filename, io.BytesIO(file_bytes), content_type or "application/octet-stream")},
+                timeout=120,
+            )
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Emotion service request failed: {e}")
+
+        text = resp.text or ""
+        try:
+            data = resp.json() if text else {}
+        except Exception:
+            data = {"raw": text}
+
+        if not resp.ok:
+            detail = data.get("detail") or data.get("message") or data.get("raw") or f"HTTP {resp.status_code}"
+            raise HTTPException(status_code=resp.status_code if resp.status_code < 500 else 502, detail=str(detail)[:500])
+
+        return data
+
+    @app.get("/proxy/emotion/jobs/{job_id}")
+    def proxy_emotion_get_job(job_id: str, _: Dict[str, Any] = Depends(verify_token)):
+        try:
+            resp = requests.get(
+                _proxy_join_url(EMOTION_SERVICE_BASE, f"/api/analyze/jobs/{job_id}"),
+                timeout=60,
+            )
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Emotion service request failed: {e}")
+
+        text = resp.text or ""
+        try:
+            data = resp.json() if text else {}
+        except Exception:
+            data = {"raw": text}
+
+        if not resp.ok:
+            detail = data.get("detail") or data.get("message") or data.get("raw") or f"HTTP {resp.status_code}"
+            raise HTTPException(status_code=resp.status_code if resp.status_code < 500 else 502, detail=str(detail)[:500])
+
+        return data
+
+    @app.get("/proxy/emotion/jobs/{job_id}/result")
+    def proxy_emotion_get_job_result(job_id: str, _: Dict[str, Any] = Depends(verify_token)):
+        try:
+            resp = requests.get(
+                _proxy_join_url(EMOTION_SERVICE_BASE, f"/api/analyze/jobs/{job_id}/result"),
+                timeout=60,
+            )
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Emotion service request failed: {e}")
+
+        text = resp.text or ""
+        try:
+            data = resp.json() if text else {}
+        except Exception:
+            data = {"raw": text}
+
+        if not resp.ok:
+            detail = data.get("detail") or data.get("message") or data.get("raw") or f"HTTP {resp.status_code}"
+            raise HTTPException(status_code=resp.status_code if resp.status_code < 500 else 502, detail=str(detail)[:500])
+
+        return data
+
     @app.get("/proxy/models")
     def proxy_list_models(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
         items = _list_model3d_tasks()

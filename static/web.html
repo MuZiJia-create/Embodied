@@ -1168,6 +1168,27 @@ Content-Type: application/json
                                     </div>
                                 </div>
                                 <div id="emotion_summary" class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400 mb-4">上传视频后将显示分析摘要。</div>
+                                <div class="rounded-2xl border border-white/10 bg-black/20 p-4 mb-4">
+                                    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                                        <div>
+                                            <div class="text-sm text-slate-300">多模态处理流水线</div>
+                                            <div id="emotion_job_meta" class="text-xs text-slate-500 mt-1">等待上传视频并创建任务。</div>
+                                        </div>
+                                        <div id="emotion_job_status" class="mini-chip">未开始</div>
+                                    </div>
+                                    <div class="mt-4 h-2 rounded-full bg-white/5 overflow-hidden">
+                                        <div id="emotion_progress_bar" class="h-full rounded-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-400 transition-all duration-500" style="width:0%"></div>
+                                    </div>
+                                    <div id="emotion_pipeline" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mt-4">
+                                        <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">等待任务开始。</div>
+                                    </div>
+                                </div>
+                                <div id="emotion_modality_panels" class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4 mb-4">
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">文本通道等待中。</div>
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">音频通道等待中。</div>
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">视觉通道等待中。</div>
+                                    <div class="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-500">融合结果等待中。</div>
+                                </div>
                                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
                                     <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
                                         <div class="text-sm text-slate-400 mb-3">视频预览</div>
@@ -1285,7 +1306,19 @@ Content-Type: application/json
          let emotionChart = null;
          let emotionTimelineCache = [];
          let emotionVideoObjectUrl = "";
+         let currentEmotionJobId = "";
          let latestOpenApiSecret = "";
+         const emotionStageBlueprint = [
+            { key: 'uploaded', label: '文件接入', desc: '保存上传视频并创建任务' },
+            { key: 'audio_extracted', label: '音频提取', desc: '提取 16kHz 单声道音频' },
+            { key: 'frames_extracted', label: '视觉抽帧', desc: '按时间序列抽取视频帧' },
+            { key: 'asr_done', label: '语音转写', desc: 'FunASR 生成带时间戳文本' },
+            { key: 'text_features_done', label: '文本编码', desc: 'BERT 编码文本语义特征' },
+            { key: 'audio_features_done', label: '声学编码', desc: 'Wav2Vec 提取声学特征' },
+            { key: 'video_features_done', label: '视觉编码', desc: 'OpenFace 提取表情动作单元' },
+            { key: 'fusion_done', label: '多模态融合', desc: 'CT-RNN 融合文本/音频/视觉' },
+            { key: 'completed', label: '结果就绪', desc: '生成连续时间情绪时间线' }
+         ];
 
         function isAdmin() {
             return authRole === 'admin';
@@ -1296,12 +1329,14 @@ Content-Type: application/json
             const fileName = document.getElementById('emotion_video_file_name');
             const summaryEl = document.getElementById('emotion_summary');
             const listEl = document.getElementById('emotion_timeline_list');
+            currentEmotionJobId = "";
             emotionTimelineCache = [];
             if (fileInput) fileInput.value = '';
             if (fileName) fileName.textContent = '拖拽或选择待分析视频';
             if (summaryEl) summaryEl.textContent = '上传视频后将显示分析摘要。';
             if (listEl) listEl.innerHTML = '<div class="text-slate-500">尚未开始分析。</div>';
             ensureEmotionChart()?.setOption({ xAxis: { data: [] }, series: [{ data: [] }] });
+            renderEmotionJobState();
             resetEmotionVideoPreview();
         }
 
@@ -3090,10 +3125,201 @@ Content-Type: application/json
             }
         }
 
-        function renderEmotionTimeline(payload) {
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        function getEmotionStageState(task, stageKey) {
+            const stageMap = new Map((Array.isArray(task?.stages) ? task.stages : []).map(stage => [stage.key, stage]));
+            return stageMap.get(stageKey) || null;
+        }
+
+        function renderEmotionJobState(task = null) {
             const summaryEl = document.getElementById('emotion_summary');
+            const pipelineEl = document.getElementById('emotion_pipeline');
+            const statusEl = document.getElementById('emotion_job_status');
+            const metaEl = document.getElementById('emotion_job_meta');
+            const progressBar = document.getElementById('emotion_progress_bar');
+            const panelsEl = document.getElementById('emotion_modality_panels');
+            const jobStatus = String(task?.status || 'idle');
+            const progress = Math.max(0, Math.min(100, Number(task?.progress || 0)));
+
+            if (statusEl) {
+                const statusLabel = jobStatus === 'completed'
+                    ? '已完成'
+                    : jobStatus === 'failed'
+                        ? '失败'
+                        : jobStatus === 'running'
+                            ? '运行中'
+                            : jobStatus === 'queued'
+                                ? '排队中'
+                                : '未开始';
+                statusEl.textContent = statusLabel;
+            }
+
+            if (metaEl) {
+                if (!task) {
+                    metaEl.textContent = '等待上传视频并创建任务。';
+                } else {
+                    const parts = [];
+                    if (task.job_id) parts.push(`任务 ${task.job_id}`);
+                    parts.push(`进度 ${progress}%`);
+                    if (task.current_stage) parts.push(`阶段 ${task.current_stage}`);
+                    metaEl.textContent = parts.join(' · ');
+                }
+            }
+
+            if (summaryEl) {
+                if (!task) {
+                    summaryEl.textContent = '上传视频后将显示分析摘要。';
+                } else if (jobStatus === 'completed') {
+                    const fusion = task?.result?.previews?.fusion || task?.previews?.fusion || {};
+                    summaryEl.textContent = `多模态分析完成：共生成 ${fusion.point_count || 0} 个时间点，主情绪为 ${fusion.dominant_emotion || '待计算'}，峰值出现在 ${fusion.peak_time ?? '-'}s。`;
+                } else if (jobStatus === 'failed') {
+                    summaryEl.textContent = `分析失败：${task?.error || task?.message || '未知错误'}`;
+                } else {
+                    summaryEl.textContent = task?.message || '服务处理中，请稍候...';
+                }
+            }
+
+            if (progressBar) {
+                progressBar.style.width = `${progress}%`;
+                progressBar.classList.toggle('opacity-50', !task);
+            }
+
+            if (pipelineEl) {
+                pipelineEl.innerHTML = emotionStageBlueprint.map(stageMeta => {
+                    const stage = getEmotionStageState(task, stageMeta.key);
+                    const status = String(stage?.status || 'pending');
+                    const active = status === 'running';
+                    const done = status === 'completed';
+                    const failed = status === 'failed';
+                    const borderClass = failed
+                        ? 'border-rose-500/40 bg-rose-500/10'
+                        : done
+                            ? 'border-emerald-400/30 bg-emerald-400/10'
+                            : active
+                                ? 'border-amber-300/40 bg-amber-300/10'
+                                : 'border-white/10 bg-black/20';
+                    const iconClass = failed
+                        ? 'fa-triangle-exclamation text-rose-300'
+                        : done
+                            ? 'fa-circle-check text-emerald-300'
+                            : active
+                                ? 'fa-spinner fa-spin text-amber-200'
+                                : 'fa-clock text-slate-500';
+                    return `
+                        <div class="rounded-2xl border ${borderClass} p-4 transition-all">
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="text-sm font-semibold text-white">${escapeHtml(stageMeta.label)}</div>
+                                <i class="fa-solid ${iconClass}"></i>
+                            </div>
+                            <div class="text-xs text-slate-400 mt-2">${escapeHtml(stage?.message || stageMeta.desc)}</div>
+                            <div class="flex items-center justify-between gap-3 mt-3 text-[11px] text-slate-500">
+                                <span>${failed ? '失败' : done ? '完成' : active ? '进行中' : '等待中'}</span>
+                                <span>${stage?.duration_ms ? `${(stage.duration_ms / 1000).toFixed(2)}s` : '--'}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            if (panelsEl) {
+                const previews = task?.result?.previews || task?.previews || {};
+                const panelOrder = ['text', 'audio', 'video', 'fusion'];
+                panelsEl.innerHTML = panelOrder.map(key => {
+                    const preview = previews[key] || {};
+                    const label = preview.label || (key === 'text' ? '文本通道' : key === 'audio' ? '音频通道' : key === 'video' ? '视觉通道' : '融合结果');
+                    const status = String(preview.status || 'pending');
+                    const badgeClass = status === 'ready'
+                        ? 'bg-emerald-400/10 text-emerald-200 border-emerald-400/20'
+                        : status === 'empty'
+                            ? 'bg-slate-500/10 text-slate-300 border-slate-500/20'
+                            : 'bg-white/5 text-slate-400 border-white/10';
+                    let bodyHtml = `<div class="text-sm text-slate-400">${escapeHtml(preview.message || '等待处理中...')}</div>`;
+
+                    if (key === 'text' && Array.isArray(preview.segments) && preview.segments.length) {
+                        bodyHtml += `
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                <span class="mini-chip">片段 ${preview.segment_count || preview.segments.length}</span>
+                                <span class="mini-chip">字数 ${preview.char_count || 0}</span>
+                            </div>
+                            <div class="mt-3 space-y-2">
+                                ${preview.segments.slice(0, 3).map(seg => `
+                                    <div class="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+                                        <div class="text-[11px] text-slate-500">${Number(seg.start_time || 0).toFixed(2)}s - ${seg.end_time == null ? '--' : Number(seg.end_time).toFixed(2)}s</div>
+                                        <div class="text-sm text-slate-200 mt-1">${escapeHtml(seg.text || '')}</div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        `;
+                    }
+
+                    if (key === 'audio' && status === 'ready') {
+                        bodyHtml += `
+                            <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
+                                <div class="mini-chip">时长 ${Number(preview.duration_sec || 0).toFixed(2)}s</div>
+                                <div class="mini-chip">采样率 ${preview.sample_rate || '-'}Hz</div>
+                                <div class="mini-chip">通道 ${preview.channels || '-'}</div>
+                                <div class="mini-chip">RMS ${Number(preview.rms || 0).toFixed(4)}</div>
+                            </div>
+                        `;
+                    }
+
+                    if (key === 'video' && status === 'ready') {
+                        bodyHtml += `
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                <span class="mini-chip">帧数 ${preview.frame_count || 0}</span>
+                                <span class="mini-chip">FPS ${preview.fps || '-'}</span>
+                                ${preview.openface_rows ? `<span class="mini-chip">OpenFace ${preview.openface_rows}</span>` : ''}
+                            </div>
+                        `;
+                        if (Array.isArray(preview.top_action_units) && preview.top_action_units.length) {
+                            bodyHtml += `
+                                <div class="mt-3 space-y-2">
+                                    ${preview.top_action_units.map(item => `
+                                        <div class="rounded-xl border border-white/10 bg-black/20 px-3 py-2 flex items-center justify-between gap-3">
+                                            <span class="text-sm text-slate-200">${escapeHtml(item.code || '')}</span>
+                                            <span class="text-xs text-rose-200">${Number(item.value || 0).toFixed(4)}</span>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            `;
+                        }
+                    }
+
+                    if (key === 'fusion' && status === 'ready') {
+                        bodyHtml += `
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                <span class="mini-chip">主情绪 ${escapeHtml(preview.dominant_emotion || '-')}</span>
+                                <span class="mini-chip">点数 ${preview.point_count || 0}</span>
+                                <span class="mini-chip">峰值 ${preview.peak_time ?? '-'}s</span>
+                            </div>
+                            <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
+                                <div class="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-slate-300">均值 ${Number(preview.avg_score || 0).toFixed(4)}</div>
+                                <div class="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-slate-300">峰值 ${Number(preview.peak_score || 0).toFixed(4)}</div>
+                            </div>
+                        `;
+                    }
+
+                    return `
+                        <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="text-sm font-semibold text-white">${escapeHtml(label)}</div>
+                                <span class="px-2 py-1 rounded-full border text-[11px] ${badgeClass}">${status === 'ready' ? '已就绪' : status === 'empty' ? '空结果' : '处理中'}</span>
+                            </div>
+                            <div class="mt-3">${bodyHtml}</div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        function renderEmotionTimeline(payload) {
             const listEl = document.getElementById('emotion_timeline_list');
-            const items = Array.isArray(payload?.data) ? payload.data : [];
+            const items = Array.isArray(payload?.data)
+                ? payload.data
+                : (Array.isArray(payload?.result?.data) ? payload.result.data : []);
             emotionTimelineCache = items;
 
             const chart = ensureEmotionChart();
@@ -3102,11 +3328,6 @@ Content-Type: application/json
                     xAxis: { data: items.map(item => Number(item.timestamp ?? 0).toFixed(2)) },
                     series: [{ data: items.map(item => Number(item.emotion_score ?? 0)) }]
                 });
-            }
-            if (summaryEl) {
-                summaryEl.textContent = items.length
-                    ? `分析完成，共返回 ${items.length} 个时间点。可用于后续情感地图建模、情绪触发和连续行为分析。`
-                    : '服务已返回，但没有可展示的时间线数据。';
             }
             if (!listEl) return;
             if (!items.length) {
@@ -3124,6 +3345,22 @@ Content-Type: application/json
             `).join('');
         }
 
+        async function waitForEmotionJobCompletion(jobId) {
+            while (currentEmotionJobId === jobId) {
+                const task = await fetchJsonWithTextFallback(`/proxy/emotion/jobs/${encodeURIComponent(jobId)}`, {
+                    headers: getAuthHeaders()
+                });
+                if (currentEmotionJobId !== jobId) break;
+                renderEmotionJobState(task);
+                if (task.status === 'completed') return task;
+                if (task.status === 'failed') {
+                    throw new Error(task.error || task.message || '情绪识别任务失败');
+                }
+                await sleep(1200);
+            }
+            throw new Error('情绪识别任务已被新任务替换');
+        }
+
         async function analyzeEmotionVideo() {
             const fileInput = document.getElementById('emotion_video_file');
             const summaryEl = document.getElementById('emotion_summary');
@@ -3133,10 +3370,17 @@ Content-Type: application/json
             if (!file) return showToast('请先选择待分析视频');
             if (!String(file.type || '').startsWith('video/')) return showToast('请选择视频文件');
 
-            if (summaryEl) summaryEl.textContent = '正在上传视频并调用连续时间情绪识别服务，请稍候...';
+            currentEmotionJobId = "";
+            if (summaryEl) summaryEl.textContent = '正在上传视频并创建多模态情绪识别任务，请稍候...';
             if (listEl) listEl.innerHTML = '<div class="text-slate-500">服务处理中，请稍候...</div>';
             emotionTimelineCache = [];
             ensureEmotionChart()?.setOption({ xAxis: { data: [] }, series: [{ data: [] }] });
+            renderEmotionJobState({
+                status: 'queued',
+                progress: 2,
+                message: '正在上传视频到 xe 平台并申请 CT-RNN 任务',
+                previews: {}
+            });
             resetEmotionVideoPreview();
             if (player) {
                 emotionVideoObjectUrl = URL.createObjectURL(file);
@@ -3149,17 +3393,31 @@ Content-Type: application/json
 
             const btn = document.getElementById('btn_emotion_analyze');
             try {
-                const payload = await withButtonBusy(btn, '分析中...', '分析完成', async () => {
-                    return await fetchJsonWithTextFallback('/proxy/emotion/analyze', {
+                const resultPayload = await withButtonBusy(btn, '任务运行中...', '分析完成', async () => {
+                    const created = await fetchJsonWithTextFallback('/proxy/emotion/jobs', {
                         method: 'POST',
                         headers: getAuthHeaders(),
                         body: fd
                     });
+                    currentEmotionJobId = created.job_id || '';
+                    renderEmotionJobState(created);
+                    if (!currentEmotionJobId) throw new Error('情绪识别任务创建失败，未返回 job_id');
+                    await waitForEmotionJobCompletion(currentEmotionJobId);
+                    return await fetchJsonWithTextFallback(`/proxy/emotion/jobs/${encodeURIComponent(currentEmotionJobId)}/result`, {
+                        headers: getAuthHeaders()
+                    });
                 });
-                renderEmotionTimeline(payload);
-                showToast(`连续时间情绪识别完成，共 ${Array.isArray(payload?.data) ? payload.data.length : 0} 个时间点`);
+                renderEmotionJobState(resultPayload);
+                renderEmotionTimeline(resultPayload);
+                showToast(`连续时间情绪识别完成，共 ${Array.isArray(resultPayload?.result?.data) ? resultPayload.result.data.length : 0} 个时间点`);
             } catch (error) {
-                if (summaryEl) summaryEl.textContent = `分析失败：${error.message}`;
+                renderEmotionJobState({
+                    status: 'failed',
+                    progress: 100,
+                    message: `分析失败：${error.message}`,
+                    error: error.message,
+                    previews: {}
+                });
                 if (listEl) listEl.innerHTML = `<div class="text-rose-300">分析失败：${escapeHtml(error.message)}</div>`;
                 showToast(`情绪识别失败：${error.message}`);
             }
@@ -4295,6 +4553,7 @@ Content-Type: application/json
             initSpaceViewer();
             initModel3dViewer();
             ensureEmotionChart();
+            renderEmotionJobState();
             bootstrapAuth();
         }
 
