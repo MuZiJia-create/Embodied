@@ -1,0 +1,38 @@
+{
+  "task_id": "d920297457e64f038c4e7f9f73168550",
+  "task_kind": "song",
+  "status": "completed",
+  "progress": 100,
+  "message": "song ready",
+  "song_name": "1",
+  "tags": "meditation, faith, acoustic, peaceful",
+  "lyrics": "asd",
+  "created_at": "2026-04-23T15:35:15+0800",
+  "updated_at": "2026-04-23T15:39:21+0800",
+  "request": {
+    "tags": "meditation, faith, acoustic, peaceful",
+    "lyrics": "asd",
+    "song_name": "1",
+    "duration_seconds": 150,
+    "seed": 33414352,
+    "temperature": 0.9,
+    "top_k": 50,
+    "cfg_scale": 1.5
+  },
+  "comfyui": {
+    "base": "https://comfyui.app.xdo.icu",
+    "prompt_id": "e24a81c1-a002-4407-8b03-401a672a757b",
+    "number": 9
+  },
+  "files": {
+    "metadata": "metadata.json",
+    "song": "d920297457e64f038c4e7f9f73168550_00001_.flac"
+  },
+  "output_files": {
+    "song": {
+      "filename": "d920297457e64f038c4e7f9f73168550_00001_.flac",
+      "subfolder": "song",
+      "type": "output"
+    }
+  }
+}

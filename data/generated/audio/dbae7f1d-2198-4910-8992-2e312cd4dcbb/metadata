@@ -1,0 +1,24 @@
+{
+  "task_id": "dbae7f1d-2198-4910-8992-2e312cd4dcbb",
+  "scene_name": "gongfu3",
+  "world_prompt": "[仅生成音乐]",
+  "music_prompt": "cinematic Chinese traditional music,\nclean and clear sound, no background hum, no low-frequency noise,\nmoderate and controlled drums (not too deep),\nguzheng, xiao flute, and erhu with clean articulation,\nsoft and transparent ambient background,\nslow and balanced tempo,\npeaceful and spiritual,\nflowing like qi energy,\nhigh clarity, minimal resonance, no distortion, bgm",
+  "status": "generating_music",
+  "output_dir": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/dbae7f1d-2198-4910-8992-2e312cd4dcbb",
+  "created_at": "2026-04-22T13:44:04.805502",
+  "updated_at": "2026-04-22T13:44:41.984397",
+  "progress": 90,
+  "message": "背景音乐生成完成",
+  "error": null,
+  "params": {
+    "scene_class": "outdoor",
+    "labels_fg1": "",
+    "labels_fg2": "",
+    "music_duration": 30,
+    "seed": 42,
+    "generate_music": true
+  },
+  "output_files": {
+    "background_music": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/dbae7f1d-2198-4910-8992-2e312cd4dcbb/background_music.wav"
+  }
+}

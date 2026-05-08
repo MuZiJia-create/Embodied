@@ -203,7 +203,7 @@
                     <button class="tab-btn active" data-tab="tts" onclick="switchWorkspaceTab('tts', this)"><i class="fa-solid fa-file-audio mr-2"></i>语音合成 (TTS)</button>
                     <button id="admin-clone-tab" class="tab-btn" data-tab="clone" onclick="switchWorkspaceTab('clone', this)"><i class="fa-solid fa-dna mr-2"></i>声纹克隆 (Clone)</button>
                     <button class="tab-btn" data-tab="asr" onclick="switchWorkspaceTab('asr', this)"><i class="fa-solid fa-wave-square mr-2"></i>实时识别 (ASR)</button>
-                    <button class="tab-btn hidden" data-tab="avatar" onclick="switchWorkspaceTab('avatar', this)"><i class="fa-solid fa-vr-cardboard mr-2"></i>虚拟人生成</button>
+                    <button class="tab-btn hidden" data-tab="avatar" onclick="switchWorkspaceTab('avatar', this)"><i class="fa-solid fa-vr-cardboard mr-2"></i>2D 数字人</button>
                     <button class="tab-btn hidden" data-tab="pose_gen" onclick="switchWorkspaceTab('pose_gen', this)"><i class="fa-solid fa-person-walking mr-2"></i>姿态生成</button>
                     <button class="tab-btn hidden" data-tab="lips" onclick="switchWorkspaceTab('lips', this)"><i class="fa-solid fa-comment-dots mr-2"></i>口型生成</button>
                     <button class="tab-btn hidden" data-tab="expression" onclick="switchWorkspaceTab('expression', this)"><i class="fa-solid fa-face-smile-wink mr-2"></i>表情生成</button>
@@ -419,37 +419,67 @@
                                 <div class="flex items-center gap-3 mb-4">
                                     <div class="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-400/20 flex items-center justify-center text-indigo-300 text-xl"><i class="fa-solid fa-vr-cardboard"></i></div>
                                     <div>
-                                        <h3 class="text-xl font-semibold text-white">虚拟人生成</h3>
-                                        <p class="text-sm text-slate-400">占位页：保留模块入口与接口规划展示</p>
+                                        <h3 class="text-xl font-semibold text-white">2D 数字人生成 (ComfyUI)</h3>
+                                        <p class="text-sm text-slate-400">上传人物图片，调用卡通风格工作流生成 2D 数字人，并优先保留最终约束尺寸后的结果图。</p>
                                     </div>
                                 </div>
                                 <div class="space-y-4">
                                     <div>
-                                        <label class="block text-sm text-slate-400 mb-2">角色描述 Prompt</label>
-                                        <textarea rows="5" class="dream-input resize-none" placeholder="例如：生成一位科技展厅讲解员，女性，半写实风格，深色商务服，友好专业"></textarea>
+                                        <label class="block text-sm text-slate-400 mb-2">数字人名称（可选）</label>
+                                        <input id="avatar_name" class="dream-input" placeholder="如：cartoon_host_demo" />
                                     </div>
-                                    <div class="grid grid-cols-2 gap-4">
-                                        <input class="dream-input" placeholder="风格：写实 / 半写实 / 二次元" />
-                                        <input class="dream-input" placeholder="输出：2D 立绘 / 3D 模型" />
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">上传人物图片</label>
+                                        <input id="avatar_image" type="file" accept="image/*" class="dream-input file:mr-4 file:rounded-xl file:border-0 file:bg-indigo-500/20 file:px-4 file:py-2 file:text-sm file:text-indigo-200" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">LoRA 强度</label>
+                                        <input id="avatar_lora_strength" type="number" min="0" max="2" step="0.05" value="0.5" class="dream-input" />
                                     </div>
                                     <div class="flex gap-4 pt-2">
-                                        <button class="btn-dream" onclick="showToast('虚拟人生成占位页已就绪')"><i class="fa-solid fa-user-astronaut"></i> 生成入口占位</button>
-                                        <button class="btn-glass" onclick="showToast('后续可在此接入真实虚拟人生成接口')"><i class="fa-solid fa-code"></i> 查看接口规划</button>
+                                        <button id="btn_avatar_generate" class="btn-dream"><i class="fa-solid fa-user-astronaut"></i> 开始生成</button>
+                                        <button id="btn_avatar_doc" class="btn-glass"><i class="fa-solid fa-code"></i> 查看接口示例</button>
                                     </div>
                                 </div>
                             </div>
                             <div class="glass-card p-6 bg-black/10">
-                                <h4 class="text-lg font-semibold text-white mb-4">接口规划</h4>
+                                <h4 class="text-lg font-semibold text-white mb-4">接口展示</h4>
                                 <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
-<pre class="whitespace-pre-wrap">POST /api/avatar/generate
+<pre id="avatar_api_preview" class="whitespace-pre-wrap">POST /proxy/generate_avatar
+Content-Type: multipart/form-data
 
-{
-  "prompt": "科技展厅讲解员，半写实风格",
-  "style": "semi-realistic",
-  "output": "3d"
-}</pre>
+image=&lt;binary image&gt;
+avatar_name=cartoon_host_demo
+lora_strength=0.5</pre>
                                 </div>
-                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">当前为前端占位页，待后端虚拟人生成能力接入。</div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="text-sm text-slate-400 mb-2">返回结果预览</div>
+                                    <pre id="avatar_result" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[160px]">上传人物图后点击“开始生成”显示结果...</pre>
+                                </div>
+                                <div id="avatar_action_links" class="flex gap-3 flex-wrap mt-4"></div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-4 mb-4">
+                                    <div>
+                                        <h4 class="text-lg font-semibold text-white">最新数字人预览</h4>
+                                        <div id="avatar_current_meta" class="text-sm text-slate-400 mt-1">当前未选择历史数字人</div>
+                                    </div>
+                                </div>
+                                <div class="rounded-2xl border border-white/10 bg-black/20 p-4 min-h-[420px] flex items-center justify-center">
+                                    <img id="avatar_preview_image" src="" alt="2D avatar preview" class="max-h-[380px] w-auto rounded-2xl object-contain hidden" />
+                                    <div id="avatar_preview_empty" class="text-sm text-slate-500">生成完成后会在这里显示最终结果图</div>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <h4 class="text-lg font-semibold text-white">历史数字人列表</h4>
+                                    <button id="btn_avatar_history_refresh" class="btn-glass text-xs"><i class="fa-solid fa-rotate-right"></i> 刷新</button>
+                                </div>
+                                <div id="avatar_history_list" class="space-y-2 max-h-[360px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">正在加载历史数字人...</div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1375,7 +1405,7 @@ Content-Type: application/json
             virtual: {
                 title: "虚拟人与空间", desc: "构建具有丰富表现力的 3D/2D 虚拟数字人形象及物理环境渲染。", icon: "fa-user-astronaut",
                 cards: [
-                    { id: 'avatar', icon: 'fa-vr-cardboard', title: '虚拟人生成', desc: '基于文本提示词或单张图片生成 3D 虚拟人数字资产。', action: '模块规划中', color: 'slate' },
+                    { id: 'avatar', icon: 'fa-vr-cardboard', title: '2D 数字人生成', desc: '上传人物图片，调用 ComfyUI 卡通风格工作流生成 2D 数字人结果图。', action: '进入模块', color: 'indigo' },
                     { id: 'pose_gen', icon: 'fa-person-walking', title: '姿态生成', desc: '根据语义与节奏生成自然的躯干肢体动作。', action: '模块规划中', color: 'slate' },
                     { id: 'lips', icon: 'fa-comment-dots', title: '口型生成', desc: '基于音频特征提取，驱动高精度、时序对齐的口型变化。', action: '模块规划中', color: 'slate' },
                     { id: 'expression', icon: 'fa-face-smile-wink', title: '表情生成', desc: '生成符合当前对话语境的面部微表情与肌肉运动。', action: '模块规划中', color: 'slate' },
@@ -1423,6 +1453,7 @@ Content-Type: application/json
          let authUser = localStorage.getItem("auth_user") || "";
          let authRole = localStorage.getItem("auth_role") || "";
          let currentModuleKey = "voice";
+         let currentAvatarTaskId = "";
          let currentAudioTaskId = "";
          let currentSongTaskId = "";
          let currentVideoTaskId = "";
@@ -1517,6 +1548,7 @@ Content-Type: application/json
         }
 
         function resetSessionUiState() {
+            currentAvatarTaskId = "";
             currentAudioTaskId = "";
             currentSongTaskId = "";
             currentVideoTaskId = "";
@@ -1605,6 +1637,7 @@ Content-Type: application/json
             setTimeout(() => app.style.opacity = '1', 50);
             applyRoleUI();
             renderCards('voice');
+            loadAvatarHistory().catch(() => {});
             loadSceneHistory().catch(() => {});
             loadAudioHistory().catch(() => {});
             loadSongHistory().catch(() => {});
@@ -1718,7 +1751,7 @@ Content-Type: application/json
                 };
                 
                 const cssClass = colorMap[card.color] || colorMap['slate'];
-                const interactiveVirtualCards = ['space', 'audio_gen', 'song_gen', 'model3d', 'video_gen'];
+                const interactiveVirtualCards = ['avatar', 'space', 'audio_gen', 'song_gen', 'model3d', 'video_gen'];
                 const isInteractive =
                     (key === 'voice') ||
                     (key === 'virtual' && interactiveVirtualCards.includes(card.id)) ||
@@ -1763,7 +1796,7 @@ Content-Type: application/json
             },
             avatar: {
                 title: '虚拟人与空间 Studio',
-                badge: '模块规划中',
+                badge: '2D 数字人生成（ComfyUI）',
                 tabs: virtualTabs
             },
             pose_gen: {
@@ -1870,6 +1903,9 @@ Content-Type: application/json
             document.getElementById('workspace-studio').style.display = 'flex';
             syncWorkspaceShell(tabId);
             switchWorkspaceTab(tabId);
+            if (tabId === 'avatar') {
+                setTimeout(() => loadAvatarHistory().catch(err => console.warn('loadAvatarHistory@openWorkspace failed', err)), 0);
+            }
             if (tabId === 'space') {
                 setTimeout(() => loadSceneHistory().catch(err => console.warn('loadSceneHistory@openWorkspace failed', err)), 0);
             }
@@ -1927,6 +1963,7 @@ Content-Type: application/json
             }
 
             if (['tts', 'clone', 'asr'].includes(tabId)) fetchSpeakers();
+            if (tabId === 'avatar') loadAvatarHistory().catch(() => {});
             if (tabId === 'space') loadSceneHistory().catch(() => {});
             if (tabId === 'audio_gen') loadAudioHistory().catch(() => {});
             if (tabId === 'song_gen') loadSongHistory().catch(() => {});
@@ -3150,6 +3187,32 @@ Content-Type: application/json
             };
         }
 
+        function buildAvatarPayload() {
+            const avatarName = document.getElementById('avatar_name')?.value.trim() || '';
+            const loraStrengthRaw = (document.getElementById('avatar_lora_strength')?.value || '0.5').trim();
+            const payload = { image: '<binary image>' };
+            if (avatarName) payload.avatar_name = avatarName;
+            const loraStrength = Number(loraStrengthRaw);
+            if (!Number.isNaN(loraStrength)) {
+                payload.lora_strength = loraStrength;
+            }
+            return payload;
+        }
+
+        function renderAvatarApiPreview(payload = {}) {
+            const pre = document.getElementById('avatar_api_preview');
+            if (!pre) return;
+            const lines = [
+                'POST /proxy/generate_avatar',
+                'Content-Type: multipart/form-data',
+                '',
+                'image=<binary image>'
+            ];
+            if (payload.avatar_name) lines.push(`avatar_name=${payload.avatar_name}`);
+            if (payload.lora_strength !== undefined) lines.push(`lora_strength=${payload.lora_strength}`);
+            pre.textContent = lines.join('\n');
+        }
+
         function buildSongPayload() {
             const tags = document.getElementById('song_tags')?.value.trim() || '';
             const lyrics = document.getElementById('song_lyrics')?.value.trim() || '';
@@ -3657,6 +3720,131 @@ Content-Type: application/json
             addDownload('metadata', 'metadata', 'file-code');
         }
 
+        function updateAvatarCurrentMeta(task) {
+            const metaEl = document.getElementById('avatar_current_meta');
+            if (!metaEl) return;
+            if (!task) {
+                metaEl.textContent = '当前未选择历史数字人';
+                return;
+            }
+            const avatarName = task.avatar_name || task.scene_name || 'unnamed_avatar';
+            const status = String(task.status || 'queued').toLowerCase();
+            const loraStrength = task.lora_strength;
+            const strengthHint = loraStrength === null || loraStrength === undefined ? '' : ` · LoRA: ${loraStrength}`;
+            metaEl.textContent = `${avatarName} · task_id: ${task.task_id || '-'} · status: ${status}${strengthHint}`;
+        }
+
+        function highlightAvatarHistoryItem(taskId) {
+            currentAvatarTaskId = taskId || '';
+            document.querySelectorAll('#avatar_history_list [data-avatar-task-id]').forEach(el => {
+                const active = el.getAttribute('data-avatar-task-id') === currentAvatarTaskId;
+                el.classList.toggle('ring-2', active);
+                el.classList.toggle('ring-indigo-400', active);
+                el.classList.toggle('bg-indigo-500/10', active);
+                el.classList.toggle('border-indigo-400/40', active);
+            });
+        }
+
+        function syncAvatarPreview(task) {
+            const imgEl = document.getElementById('avatar_preview_image');
+            const emptyEl = document.getElementById('avatar_preview_empty');
+            const files = task?.local_files || task?.output_files || {};
+            const avatarFile = files.avatar || files.image || null;
+            const avatarUrl = withAuthToken(avatarFile?.download_url || '');
+            const status = String(task?.status || '').toLowerCase();
+
+            if (imgEl) {
+                if (avatarUrl) {
+                    imgEl.src = avatarUrl;
+                    imgEl.classList.remove('hidden');
+                } else {
+                    imgEl.src = '';
+                    imgEl.classList.add('hidden');
+                }
+            }
+
+            if (!emptyEl) return;
+            emptyEl.classList.toggle('hidden', !!avatarUrl);
+            if (avatarUrl) {
+                emptyEl.textContent = '';
+                return;
+            }
+            if (!task) {
+                emptyEl.textContent = '生成完成后会在这里显示最终结果图';
+                return;
+            }
+            if (status === 'failed') {
+                emptyEl.textContent = `任务失败：${task.message || '请检查后端日志'}`;
+                return;
+            }
+            if (status === 'completed') {
+                emptyEl.textContent = '当前任务暂无可预览结果图';
+                return;
+            }
+            emptyEl.textContent = `任务状态：${status || 'queued'}，完成后会在这里显示最终结果图`;
+        }
+
+        async function selectAvatarTask(task) {
+            if (!task) return;
+            highlightAvatarHistoryItem(task.task_id || '');
+            updateAvatarCurrentMeta(task);
+            syncAvatarPreview(task);
+            renderTaskStatus('avatar_result', { source: 'history' }, task);
+        }
+
+        function renderAvatarActions(task) {
+            const wrap = document.getElementById('avatar_action_links');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const files = task.local_files || task.output_files || {};
+            const avatarFile = files.avatar || files.image || null;
+            const avatarUrl = withAuthToken(avatarFile?.download_url || '');
+            const sourceUrl = withAuthToken(files.source?.download_url || '');
+            const metadataUrl = withAuthToken(files.metadata?.download_url || '');
+            highlightAvatarHistoryItem(task.task_id || '');
+            updateAvatarCurrentMeta(task);
+            syncAvatarPreview(task);
+
+            if (avatarUrl) {
+                const previewBtn = createActionButton('查看结果图', 'image', 'dream');
+                previewBtn.onclick = async () => {
+                    await withButtonBusy(previewBtn, '预览中...', '已预览', async () => {
+                        syncAvatarPreview(task);
+                        showToast('已更新 2D 数字人预览');
+                    });
+                };
+                wrap.appendChild(previewBtn);
+
+                const dlBtn = createActionButton('下载结果图', 'download');
+                dlBtn.onclick = async () => {
+                    await withButtonBusy(dlBtn, '下载中...', '已下载', async () => {
+                        forceDownload(avatarUrl, avatarFile?.filename || 'avatar.png');
+                    });
+                };
+                wrap.appendChild(dlBtn);
+            }
+
+            if (sourceUrl) {
+                const sourceBtn = createActionButton('下载原图', 'image');
+                sourceBtn.onclick = async () => {
+                    await withButtonBusy(sourceBtn, '下载中...', '已下载', async () => {
+                        forceDownload(sourceUrl, files.source?.filename || 'source.png');
+                    });
+                };
+                wrap.appendChild(sourceBtn);
+            }
+
+            if (metadataUrl) {
+                const metaBtn = createActionButton('下载 metadata', 'file-code');
+                metaBtn.onclick = async () => {
+                    await withButtonBusy(metaBtn, '下载中...', '已下载', async () => {
+                        forceDownload(metadataUrl, files.metadata?.filename || 'metadata.json');
+                    });
+                };
+                wrap.appendChild(metaBtn);
+            }
+        }
+
         function updateAudioCurrentMeta(task) {
             const metaEl = document.getElementById('audio_current_meta');
             if (!metaEl) return;
@@ -3936,6 +4124,18 @@ Content-Type: application/json
                 download_links: downloadEntries
             }, null, 2);
 
+            if (resultId === 'avatar_result') {
+                updateAvatarCurrentMeta(task);
+                syncAvatarPreview(task);
+                if (String(task.status || '').toLowerCase() === 'completed') {
+                    renderAvatarActions(task);
+                    loadAvatarHistory();
+                } else {
+                    const wrap = document.getElementById('avatar_action_links');
+                    if (wrap) wrap.innerHTML = '';
+                }
+            }
+
             if (resultId === 'space_result' && task.status === 'completed') {
                 renderSpaceActions(task);
                 const meshUrl = withAuthToken(filesForUi.mesh0?.download_url || filesForUi.mesh1?.download_url || '');
@@ -4032,6 +4232,28 @@ Content-Type: application/json
                     stopTaskPolling(resultId);
                     document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
                     showToast('歌曲状态查询失败');
+                }
+            };
+            await poll();
+            const timer = setInterval(poll, 2500);
+            taskPollers.set(resultId, timer);
+        }
+
+        async function startAvatarPolling(taskId, resultId, payload) {
+            stopTaskPolling(resultId);
+            currentAvatarTaskId = taskId || currentAvatarTaskId;
+            const poll = async () => {
+                try {
+                    const task = await fetchJsonWithTextFallback(`/proxy/avatars/${taskId}`, { headers: getAuthHeaders() });
+                    renderTaskStatus(resultId, payload, task);
+                    if (['completed', 'failed'].includes(String(task.status || '').toLowerCase())) {
+                        stopTaskPolling(resultId);
+                        showToast(String(task.status || '').toLowerCase() === 'completed' ? '2D 数字人已生成完成' : '2D 数字人生成失败');
+                    }
+                } catch (error) {
+                    stopTaskPolling(resultId);
+                    document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
+                    showToast('2D 数字人状态查询失败');
                 }
             };
             await poll();
@@ -4150,6 +4372,50 @@ Content-Type: application/json
                 });
             } catch (error) {
                 listEl.innerHTML = `<div class="text-rose-300">历史任务加载失败：${error.message}</div>`;
+            }
+        }
+
+        async function loadAvatarHistory() {
+            const listEl = document.getElementById('avatar_history_list');
+            if (!listEl) return;
+            listEl.innerHTML = '<div class="text-slate-500">正在加载历史数字人...</div>';
+            try {
+                const data = await fetchJsonWithTextFallback(`/proxy/avatars?limit=50&offset=0`, { headers: getAuthHeaders() });
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (!items.length) {
+                    listEl.innerHTML = '<div class="text-slate-500">暂无历史数字人</div>';
+                    highlightAvatarHistoryItem('');
+                    return;
+                }
+                listEl.innerHTML = '';
+                items.forEach((task, index) => {
+                    const item = document.createElement('button');
+                    const files = task.local_files || task.output_files || {};
+                    const avatarFile = files.avatar || files.image || null;
+                    const ready = !!(avatarFile && avatarFile.download_url);
+                    const status = String(task.status || '').toLowerCase();
+                    const loraStrength = task.lora_strength;
+                    const statusHint = status === 'completed'
+                        ? (ready ? '可预览 / 下载' : '等待本地下载完成')
+                        : (status || 'queued');
+
+                    item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.setAttribute('data-avatar-task-id', task.task_id || '');
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '【最新】' : ''}${task.avatar_name || task.scene_name || 'unnamed_avatar'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id || ''}${loraStrength === null || loraStrength === undefined ? '' : ` · LoRA ${loraStrength}`}</div><div class="text-[11px] ${ready ? 'text-emerald-300' : 'text-slate-400'} mt-1">${statusHint}</div>`;
+                    item.onclick = async () => {
+                        if (!task.task_id) return;
+                        try {
+                            const detail = await fetchJsonWithTextFallback(`/proxy/avatars/${task.task_id}`, { headers: getAuthHeaders() });
+                            await selectAvatarTask(detail);
+                        } catch (error) {
+                            showToast(`加载数字人详情失败：${error.message}`);
+                        }
+                    };
+                    listEl.appendChild(item);
+                });
+                highlightAvatarHistoryItem(currentAvatarTaskId || items[0]?.task_id || '');
+            } catch (error) {
+                listEl.innerHTML = `<div class="text-rose-300">历史数字人加载失败：${error.message}</div>`;
             }
         }
 
@@ -4429,6 +4695,9 @@ Content-Type: application/json
         }
 
         function bindVirtualRealActions() {
+            const btnAvatarGenerate = document.getElementById('btn_avatar_generate');
+            const btnAvatarDoc = document.getElementById('btn_avatar_doc');
+            const btnAvatarHistoryRefresh = document.getElementById('btn_avatar_history_refresh');
             const btnSpaceMock = document.getElementById('btn_space_mock');
             const btnSpaceDoc = document.getElementById('btn_space_doc');
             const btnSpaceFromImage = document.getElementById('btn_space_from_image');
@@ -4449,6 +4718,55 @@ Content-Type: application/json
             const btnModel3dHistoryRefresh = document.getElementById('btn_model3d_history_refresh');
             const btnModel3dViewerReset = document.getElementById('btn_model3d_viewer_reset');
             const btnModel3dViewerSpin = document.getElementById('btn_model3d_viewer_spin');
+
+            if (btnAvatarGenerate) {
+                btnAvatarGenerate.onclick = async () => {
+                    const payload = buildAvatarPayload();
+                    const file = document.getElementById('avatar_image')?.files?.[0];
+                    if (!file) return showToast('请先上传人物图片');
+                    renderAvatarApiPreview(payload);
+                    document.getElementById('avatar_result').textContent = '正在提交 2D 数字人生成任务...';
+                    syncAvatarPreview({ status: 'queued' });
+                    const wrap = document.getElementById('avatar_action_links');
+                    if (wrap) wrap.innerHTML = '';
+                    const fd = new FormData();
+                    fd.append('image', file);
+                    if (payload.avatar_name) fd.append('avatar_name', payload.avatar_name);
+                    if (payload.lora_strength !== undefined) fd.append('lora_strength', String(payload.lora_strength));
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_avatar`, {
+                            method: 'POST',
+                            headers: getAuthHeaders(),
+                            body: fd
+                        });
+                        renderTaskStatus('avatar_result', payload, data);
+                        showToast(`2D 数字人生成任务已提交：${data.task_id}`);
+                        if (data.task_id) {
+                            currentAvatarTaskId = data.task_id;
+                            highlightAvatarHistoryItem(currentAvatarTaskId);
+                            startAvatarPolling(data.task_id, 'avatar_result', payload);
+                        }
+                    } catch (error) {
+                        document.getElementById('avatar_result').textContent = `提交失败：${error.message}`;
+                        syncAvatarPreview({ status: 'failed', message: error.message });
+                        showToast(`2D 数字人生成失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnAvatarDoc) {
+                btnAvatarDoc.onclick = () => {
+                    renderAvatarApiPreview(buildAvatarPayload());
+                    showToast('已更新 2D 数字人生成接口示例');
+                };
+            }
+
+            if (btnAvatarHistoryRefresh) {
+                btnAvatarHistoryRefresh.onclick = async () => {
+                    await loadAvatarHistory();
+                    showToast('历史数字人已刷新');
+                };
+            }
 
             if (btnSpaceMock) {
                 btnSpaceMock.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> 文本生成';

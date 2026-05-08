@@ -1,0 +1,38 @@
+{
+  "task_id": "798061460e3a42ae8cf30775069a3fb2",
+  "task_kind": "song",
+  "status": "completed",
+  "progress": 100,
+  "message": "song ready",
+  "song_name": "Piano",
+  "tags": "wedding, Piano, Strings, acoustic guitar, pop, Romantic",
+  "lyrics": "[Verse]\n脚下的泥泞终于慢慢变干\n穿过了森林前方是蔚蓝\n口袋里装着昨天的孤单\n随着步伐一点点飘散\n\n[Prechorus]\n风吹动了衣摆\n光穿透了阴霾\n不用去管终点还有多远\n这一刻只有自在\n\n[Chorus]\n一步又一步走出长夜的灰暗\n去拥抱那久违的灿烂\n路还在延伸哪怕曲折蜿蜒\n相信最好的风景就在下一站\n\n[Verse]\n路边的野花也在努力盛开\n像是在庆祝这新的期待\n呼吸着自由自在的节拍\n所有阴影都被阳光覆盖\n\n[Chorus]\n一步又一步走出长夜的灰暗\n去拥抱那久违的灿烂\n路还在延伸哪怕曲折蜿蜒\n相信最好的风景就在下一站\n\n[Outro]\n不停歇的脚步是给未来最好的礼物",
+  "created_at": "2026-04-23T10:05:25+0800",
+  "updated_at": "2026-04-23T10:05:43+0800",
+  "request": {
+    "tags": "wedding, Piano, Strings, acoustic guitar, pop, Romantic",
+    "lyrics": "[Verse]\n脚下的泥泞终于慢慢变干\n穿过了森林前方是蔚蓝\n口袋里装着昨天的孤单\n随着步伐一点点飘散\n\n[Prechorus]\n风吹动了衣摆\n光穿透了阴霾\n不用去管终点还有多远\n这一刻只有自在\n\n[Chorus]\n一步又一步走出长夜的灰暗\n去拥抱那久违的灿烂\n路还在延伸哪怕曲折蜿蜒\n相信最好的风景就在下一站\n\n[Verse]\n路边的野花也在努力盛开\n像是在庆祝这新的期待\n呼吸着自由自在的节拍\n所有阴影都被阳光覆盖\n\n[Chorus]\n一步又一步走出长夜的灰暗\n去拥抱那久违的灿烂\n路还在延伸哪怕曲折蜿蜒\n相信最好的风景就在下一站\n\n[Outro]\n不停歇的脚步是给未来最好的礼物",
+    "song_name": "Piano",
+    "duration_seconds": 20,
+    "seed": 1761954405,
+    "temperature": 0.9,
+    "top_k": 50,
+    "cfg_scale": 1.5
+  },
+  "comfyui": {
+    "base": "https://comfyui.app.xdo.icu",
+    "prompt_id": "1ac84d44-c182-42bc-9183-5346ca856474",
+    "number": 1
+  },
+  "files": {
+    "metadata": "metadata.json",
+    "song": "798061460e3a42ae8cf30775069a3fb2_00001_.flac"
+  },
+  "output_files": {
+    "song": {
+      "filename": "798061460e3a42ae8cf30775069a3fb2_00001_.flac",
+      "subfolder": "song",
+      "type": "output"
+    }
+  }
+}

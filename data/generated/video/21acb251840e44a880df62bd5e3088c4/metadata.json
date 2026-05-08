@@ -1,0 +1,40 @@
+{
+  "task_id": "21acb251840e44a880df62bd5e3088c4",
+  "task_kind": "video",
+  "status": "completed",
+  "progress": 100,
+  "message": "video ready",
+  "scene_name": "hello_world",
+  "video_name": "hello_world",
+  "prompt": "A serene turquoise ocean at sunrise, gentle waves rolling softly on white sand, golden sunlight reflecting on rippling water, a lone seagull gliding in the pastel sky, calm and peaceful atmosphere, cinematic soft focus, slow-motion waves",
+  "negative_prompt": "overexposed, blurry details, harsh shadows, ugly rocks, crowded beach, trash in water, bad lighting, distorted horizon",
+  "created_at": "2026-05-08T15:18:38+0800",
+  "updated_at": "2026-05-08T15:23:13+0800",
+  "request": {
+    "video_name": "hello_world",
+    "prompt": "A serene turquoise ocean at sunrise, gentle waves rolling softly on white sand, golden sunlight reflecting on rippling water, a lone seagull gliding in the pastel sky, calm and peaceful atmosphere, cinematic soft focus, slow-motion waves",
+    "negative_prompt": "overexposed, blurry details, harsh shadows, ugly rocks, crowded beach, trash in water, bad lighting, distorted horizon",
+    "width": 640,
+    "height": 640,
+    "duration_seconds": 5.0,
+    "fps": 16.0,
+    "seed": 5939627318440577,
+    "enable_lightning_lora": false
+  },
+  "comfyui": {
+    "base": "https://comfyui.app.xdo.icu",
+    "prompt_id": "2b58ba7b-6128-4beb-949a-527d722ecf9c",
+    "number": 1
+  },
+  "files": {
+    "metadata": "metadata.json",
+    "video": "21acb251840e44a880df62bd5e3088c4_00001_.mp4"
+  },
+  "output_files": {
+    "video": {
+      "filename": "21acb251840e44a880df62bd5e3088c4_00001_.mp4",
+      "subfolder": "video",
+      "type": "output"
+    }
+  }
+}

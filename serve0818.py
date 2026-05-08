@@ -375,15 +375,18 @@ HUNYUAN_WORLD_BASE = os.getenv("HUNYUAN_WORLD_BASE", "http://192.168.8.203:8001"
 MODEL3D_BASE = os.getenv("MODEL3D_BASE", "https://3d.app.xdo.icu:443").rstrip("/")
 COMFYUI_BASE = os.getenv("COMFYUI_BASE", "https://comfyui.app.xdo.icu").rstrip("/")
 EMOTION_SERVICE_BASE = os.getenv("EMOTION_SERVICE_BASE", "http://127.0.0.1:9011").rstrip("/")
+COMFYUI_AVATAR_WORKFLOW_PATH = os.getenv("COMFYUI_AVATAR_WORKFLOW_PATH", os.path.join(BASE_DIR, "ComfyUI_Avatar2D_Cartoon.json"))
 COMFYUI_SONG_WORKFLOW_PATH = os.getenv("COMFYUI_SONG_WORKFLOW_PATH", os.path.join(BASE_DIR, "HeartMula(1).json"))
 COMFYUI_VIDEO_WORKFLOW_PATH = os.getenv("COMFYUI_VIDEO_WORKFLOW_PATH", os.path.join(BASE_DIR, "ComfyUI_WanT2V.json"))
 COMFYUI_TIMEOUT_S = float(os.getenv("COMFYUI_TIMEOUT_S", "600"))
 GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
+AVATAR_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "avatar")
 SPACE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "space")
 AUDIO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "audio")
 MODEL3D_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "model3d")
 SONG_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "song")
 VIDEO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "video")
+os.makedirs(AVATAR_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(SPACE_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(AUDIO_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(MODEL3D_DOWNLOAD_DIR, exist_ok=True)
@@ -536,6 +539,9 @@ SYSTEM_API_MODULES: List[Dict[str, Any]] = [
     {"code": "chat_params", "name": "对话参数", "category": "chat", "method": "GET", "path": "/chat/params", "description": "读取当前对话参数。", "auth_mode": "public"},
     {"code": "chat_start", "name": "对话初始化", "category": "chat", "method": "POST", "path": "/chat/start", "description": "初始化会话上下文。", "auth_mode": "token"},
     {"code": "chat_tts_stream", "name": "问答并语音播报", "category": "chat", "method": "POST", "path": "/chat/ask_tts_stream", "description": "对话结果转语音流。", "auth_mode": "token"},
+    {"code": "avatar_generate", "name": "2D 数字人生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_avatar", "description": "上传人物图并调用 ComfyUI 工作流生成 2D 数字人形象。", "auth_mode": "token"},
+    {"code": "avatar_list", "name": "2D 数字人历史", "category": "virtual", "method": "GET", "path": "/proxy/avatars", "description": "读取 2D 数字人历史列表。", "auth_mode": "token"},
+    {"code": "avatar_detail", "name": "2D 数字人详情", "category": "virtual", "method": "GET", "path": "/proxy/avatars/{task_id}", "description": "读取 2D 数字人详情。", "auth_mode": "token"},
     {"code": "space_generate", "name": "空间生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_space_only", "description": "文本生成空间场景。", "auth_mode": "token"},
     {"code": "space_generate_image", "name": "图生空间", "category": "virtual", "method": "POST", "path": "/proxy/generate_scene_from_image", "description": "由图片生成空间场景。", "auth_mode": "token"},
     {"code": "space_tasks", "name": "空间任务列表", "category": "virtual", "method": "GET", "path": "/proxy/tasks", "description": "读取空间任务列表。", "auth_mode": "token"},
@@ -2116,6 +2122,8 @@ def _submit_multipart_proxy(endpoint: str, files: Dict[str, Any], data: Dict[str
 
 
 def _base_dir_for_task_kind(task_kind: str) -> Optional[str]:
+    if task_kind == "avatar":
+        return AVATAR_DOWNLOAD_DIR
     if task_kind == "space":
         return SPACE_DOWNLOAD_DIR
     if task_kind == "audio":
@@ -2246,6 +2254,9 @@ def _list_model3d_tasks() -> List[Dict[str, Any]]:
 _COMFYUI_SONG_TEMPLATE_LOCK = threading.RLock()
 _COMFYUI_SONG_TEMPLATE: Optional[Dict[str, Any]] = None
 _COMFYUI_SONG_TEMPLATE_MTIME: float = 0.0
+_COMFYUI_AVATAR_TEMPLATE_LOCK = threading.RLock()
+_COMFYUI_AVATAR_TEMPLATE: Optional[Dict[str, Any]] = None
+_COMFYUI_AVATAR_TEMPLATE_MTIME: float = 0.0
 _COMFYUI_VIDEO_TEMPLATE_LOCK = threading.RLock()
 _COMFYUI_VIDEO_TEMPLATE: Optional[Dict[str, Any]] = None
 _COMFYUI_VIDEO_TEMPLATE_MTIME: float = 0.0
@@ -2329,6 +2340,31 @@ def _load_comfyui_song_template() -> Dict[str, Any]:
         _COMFYUI_SONG_TEMPLATE = obj
         _COMFYUI_SONG_TEMPLATE_MTIME = mtime
         return copy.deepcopy(_COMFYUI_SONG_TEMPLATE)
+
+
+def _load_comfyui_avatar_template() -> Dict[str, Any]:
+    """
+    读取 ComfyUI 2D 数字人工作流模板，并返回深拷贝，避免污染缓存。
+    """
+    global _COMFYUI_AVATAR_TEMPLATE, _COMFYUI_AVATAR_TEMPLATE_MTIME
+    path = (COMFYUI_AVATAR_WORKFLOW_PATH or "").strip()
+    if not path:
+        raise RuntimeError("COMFYUI_AVATAR_WORKFLOW_PATH is empty")
+    if not os.path.exists(path):
+        raise RuntimeError(f"ComfyUI avatar workflow template not found: {path}")
+
+    mtime = os.path.getmtime(path)
+    with _COMFYUI_AVATAR_TEMPLATE_LOCK:
+        if _COMFYUI_AVATAR_TEMPLATE is not None and _COMFYUI_AVATAR_TEMPLATE_MTIME == mtime:
+            return copy.deepcopy(_COMFYUI_AVATAR_TEMPLATE)
+
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        if not isinstance(obj, dict):
+            raise RuntimeError("ComfyUI avatar workflow template must be a JSON object")
+        _COMFYUI_AVATAR_TEMPLATE = obj
+        _COMFYUI_AVATAR_TEMPLATE_MTIME = mtime
+        return copy.deepcopy(_COMFYUI_AVATAR_TEMPLATE)
 
 
 def _load_comfyui_video_template() -> Dict[str, Any]:
@@ -2418,6 +2454,14 @@ def _comfyui_find_audio_files(obj: Any) -> List[Dict[str, str]]:
     {"filename": "...", "subfolder": "...", "type": "output"}。
     """
     return _comfyui_find_media_files(obj, (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"))
+
+
+def _comfyui_find_image_files(obj: Any) -> List[Dict[str, str]]:
+    """
+    从 ComfyUI history 对象里尽可能解析图片文件信息：
+    {"filename": "...", "subfolder": "...", "type": "output"}。
+    """
+    return _comfyui_find_media_files(obj, (".png", ".jpg", ".jpeg", ".webp", ".bmp"))
 
 
 def _comfyui_find_video_files(obj: Any) -> List[Dict[str, str]]:
@@ -2616,6 +2660,187 @@ def _refresh_song_task(task_id: str, allow_download: bool = True) -> Dict[str, A
             _save_song_meta(task_id, meta)
 
     return _build_song_task_payload(task_id, meta)
+
+
+def _avatar_task_dir(task_id: str) -> str:
+    return os.path.join(AVATAR_DOWNLOAD_DIR, task_id)
+
+
+def _avatar_meta_path(task_id: str) -> str:
+    return os.path.join(_avatar_task_dir(task_id), "metadata.json")
+
+
+def _load_avatar_meta(task_id: str) -> Dict[str, Any]:
+    meta = _read_json_maybe(_avatar_meta_path(task_id))
+    if not meta:
+        raise HTTPException(status_code=404, detail="avatar task not found")
+    return meta
+
+
+def _save_avatar_meta(task_id: str, meta: Dict[str, Any]) -> None:
+    _write_json(_avatar_meta_path(task_id), meta)
+
+
+def _build_avatar_task_payload(task_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    meta = dict(meta or {})
+    files = dict(meta.get("files") or {})
+    if os.path.exists(_avatar_meta_path(task_id)):
+        files.setdefault("metadata", "metadata.json")
+
+    local_files: Dict[str, Any] = {}
+    for key, filename in files.items():
+        info = _local_download_info("avatar", task_id, filename)
+        if info:
+            local_files[key] = info
+
+    output_files = {
+        key: {
+            "filename": value["filename"],
+            "download_url": value["download_url"],
+            "media_type": value["media_type"],
+            "size": value["size"],
+        }
+        for key, value in local_files.items()
+    }
+
+    status = str(meta.get("status") or "queued").lower()
+    progress = int(meta.get("progress", 0 if status in ("queued", "pending") else 50 if status in ("running",) else 100 if status == "completed" else 0))
+    message = str(meta.get("message") or "")
+    avatar_name = str(meta.get("avatar_name") or meta.get("scene_name") or task_id).strip() or task_id
+    prompt_text = str(meta.get("prompt") or (meta.get("request") or {}).get("prompt") or "").strip()
+    reference_image = str(meta.get("reference_image") or (meta.get("request") or {}).get("reference_image") or "").strip()
+    lora_strength = meta.get("lora_strength")
+    if lora_strength is None:
+        lora_strength = (meta.get("request") or {}).get("lora_strength")
+
+    comfyui_info = dict(meta.get("comfyui") or {})
+    prompt_id = str(comfyui_info.get("prompt_id") or meta.get("prompt_id") or "").strip()
+
+    return {
+        "task_id": task_id,
+        "task_kind": "avatar",
+        "status": status,
+        "progress": progress,
+        "message": message,
+        "scene_name": avatar_name,
+        "avatar_name": avatar_name,
+        "prompt": prompt_text,
+        "reference_image": reference_image,
+        "lora_strength": lora_strength,
+        "created_at": meta.get("created_at") or "",
+        "updated_at": meta.get("updated_at") or "",
+        "request": meta.get("request") or {},
+        "comfyui": {**comfyui_info, "prompt_id": prompt_id} if prompt_id or comfyui_info else {},
+        "files": files,
+        "output_files": output_files,
+        "local_files": local_files,
+        "auto_downloaded": bool(local_files.get("avatar")),
+        "proxy_poll_url": f"/proxy/avatars/{task_id}",
+        "filename": (local_files.get("avatar") or {}).get("filename", ""),
+    }
+
+
+def _load_avatar_task(task_id: str) -> Dict[str, Any]:
+    meta = _load_avatar_meta(task_id)
+    return _build_avatar_task_payload(task_id, meta)
+
+
+def _list_avatar_tasks() -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not os.path.isdir(AVATAR_DOWNLOAD_DIR):
+        return items
+    for entry in os.scandir(AVATAR_DOWNLOAD_DIR):
+        if not entry.is_dir():
+            continue
+        try:
+            task = _load_avatar_task(entry.name)
+            task["_sort_ts"] = entry.stat().st_mtime
+            items.append(task)
+        except Exception as e:
+            logger.warning(f"[avatar] skip task {entry.name}: {e}")
+    items.sort(key=lambda x: x.get("_sort_ts", 0), reverse=True)
+    for item in items:
+        item.pop("_sort_ts", None)
+    return items
+
+
+def _refresh_avatar_task(task_id: str, allow_download: bool = True) -> Dict[str, Any]:
+    meta = _load_avatar_meta(task_id)
+    status = str(meta.get("status") or "queued").lower()
+
+    existing = meta.get("files") or {}
+    avatar_file = existing.get("avatar") or ""
+    if status == "completed" and avatar_file and os.path.exists(os.path.join(_avatar_task_dir(task_id), os.path.basename(avatar_file))):
+        return _build_avatar_task_payload(task_id, meta)
+
+    prompt_id = str((meta.get("comfyui") or {}).get("prompt_id") or meta.get("prompt_id") or "").strip()
+    if not prompt_id:
+        return _build_avatar_task_payload(task_id, meta)
+
+    try:
+        hist = _comfyui_get_history(prompt_id)
+    except Exception as e:
+        meta["status"] = status if status in ("queued", "running") else "queued"
+        meta["progress"] = int(meta.get("progress") or 0)
+        meta["message"] = f"comfyui unreachable: {e}"
+        meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        _save_avatar_meta(task_id, meta)
+        return _build_avatar_task_payload(task_id, meta)
+
+    outputs = hist.get("outputs") if isinstance(hist, dict) else None
+    status_obj = hist.get("status") if isinstance(hist, dict) else None
+    status_str = ""
+    if isinstance(status_obj, dict):
+        status_str = str(status_obj.get("status_str") or status_obj.get("status") or "").lower()
+
+    final_save_node_id = str((meta.get("comfyui") or {}).get("final_save_node_id") or "").strip()
+    image_files: List[Dict[str, str]] = []
+    if final_save_node_id and isinstance(outputs, dict):
+        image_files = _comfyui_find_image_files(outputs.get(final_save_node_id) or outputs.get(str(final_save_node_id)))
+    if not image_files:
+        image_files = _comfyui_find_image_files(outputs or hist)
+
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+
+    if status_str in ("error", "failed"):
+        meta["status"] = "failed"
+        meta["progress"] = 100
+        meta["message"] = "comfyui failed"
+        meta["updated_at"] = now_iso
+        _save_avatar_meta(task_id, meta)
+        return _build_avatar_task_payload(task_id, meta)
+
+    if not image_files:
+        meta["status"] = "running"
+        meta["progress"] = max(int(meta.get("progress") or 0), 30)
+        meta["message"] = "running"
+        meta["updated_at"] = now_iso
+        _save_avatar_meta(task_id, meta)
+        return _build_avatar_task_payload(task_id, meta)
+
+    meta.setdefault("output_files", {})
+    meta["output_files"]["avatar"] = image_files[0]
+
+    if allow_download:
+        filename = os.path.basename(image_files[0].get("filename") or f"{task_id}.png")
+        local_path = os.path.join(_avatar_task_dir(task_id), filename)
+        try:
+            _comfyui_download_file(image_files[0], local_path, req_id=task_id[:8])
+            meta.setdefault("files", {})
+            meta["files"]["avatar"] = filename
+            meta["status"] = "completed"
+            meta["progress"] = 100
+            meta["message"] = "avatar ready"
+            meta["updated_at"] = now_iso
+            _save_avatar_meta(task_id, meta)
+        except Exception as e:
+            meta["status"] = "running"
+            meta["progress"] = max(int(meta.get("progress") or 0), 50)
+            meta["message"] = f"download pending: {e}"
+            meta["updated_at"] = now_iso
+            _save_avatar_meta(task_id, meta)
+
+    return _build_avatar_task_payload(task_id, meta)
 
 
 def _video_task_dir(task_id: str) -> str:

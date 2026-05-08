@@ -1,0 +1,38 @@
+{
+  "task_id": "9fb976b89cef438bb28718905c11bcbf",
+  "task_kind": "song",
+  "status": "completed",
+  "progress": 100,
+  "message": "song ready",
+  "song_name": "higo",
+  "tags": "wedding, Piano, Strings, acoustic guitar, pop, Romantic",
+  "lyrics": "[Intro]\n\n[Verse]\n我在云端 守着孤单的白\n你在深渊 卷起深邃的蓝\n遥不可及的距离 隔着万水千山\n却在视线的尽头 彼此纠缠\n\n[Prechorus]\n夕阳坠落 烧红了半个天际\n这是我为你 准备的嫁衣\n屏住呼吸 等待奇迹\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n整个世界 只有我们相爱\n\n[Bridge]\n地平线不再是 阻碍的界限\n而是我们 紧紧相连的指尖\n倒影里 刻下永远\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n在这片蔚蓝里 永不分开\n\n[Outro][Intro]\n\n[Verse]\n我在云端 守着孤单的白\n你在深渊 卷起深邃的蓝\n遥不可及的距离 隔着万水千山\n却在视线的尽头 彼此纠缠\n\n[Prechorus]\n夕阳坠落 烧红了半个天际\n这是我为你 准备的嫁衣\n屏住呼吸 等待奇迹\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n整个世界 只有我们相爱\n\n[Bridge]\n地平线不再是 阻碍的界限\n而是我们 紧紧相连的指尖\n倒影里 刻下永远\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n在这片蔚蓝里 永不分开\n\n[Outro]",
+  "created_at": "2026-04-23T09:37:45+0800",
+  "updated_at": "2026-04-23T09:38:12+0800",
+  "request": {
+    "tags": "wedding, Piano, Strings, acoustic guitar, pop, Romantic",
+    "lyrics": "[Intro]\n\n[Verse]\n我在云端 守着孤单的白\n你在深渊 卷起深邃的蓝\n遥不可及的距离 隔着万水千山\n却在视线的尽头 彼此纠缠\n\n[Prechorus]\n夕阳坠落 烧红了半个天际\n这是我为你 准备的嫁衣\n屏住呼吸 等待奇迹\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n整个世界 只有我们相爱\n\n[Bridge]\n地平线不再是 阻碍的界限\n而是我们 紧紧相连的指尖\n倒影里 刻下永远\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n在这片蔚蓝里 永不分开\n\n[Outro][Intro]\n\n[Verse]\n我在云端 守着孤单的白\n你在深渊 卷起深邃的蓝\n遥不可及的距离 隔着万水千山\n却在视线的尽头 彼此纠缠\n\n[Prechorus]\n夕阳坠落 烧红了半个天际\n这是我为你 准备的嫁衣\n屏住呼吸 等待奇迹\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n整个世界 只有我们相爱\n\n[Bridge]\n地平线不再是 阻碍的界限\n而是我们 紧紧相连的指尖\n倒影里 刻下永远\n\n[Chorus]\n当天空终于沉入大海的胸怀\n亿万年的等待 此刻都释怀\n分不清是云坠落 还是浪涌上来\n在这片蔚蓝里 永不分开\n\n[Outro]",
+    "song_name": "higo",
+    "duration_seconds": 30,
+    "seed": 757335345,
+    "temperature": 0.9,
+    "top_k": 50,
+    "cfg_scale": 1.5
+  },
+  "comfyui": {
+    "base": "http://192.168.8.203:8188",
+    "prompt_id": "5003041e-db2d-4622-a47e-206d7855edb6",
+    "number": 0
+  },
+  "files": {
+    "metadata": "metadata.json",
+    "song": "9fb976b89cef438bb28718905c11bcbf_00001_.flac"
+  },
+  "output_files": {
+    "song": {
+      "filename": "9fb976b89cef438bb28718905c11bcbf_00001_.flac",
+      "subfolder": "song",
+      "type": "output"
+    }
+  }
+}

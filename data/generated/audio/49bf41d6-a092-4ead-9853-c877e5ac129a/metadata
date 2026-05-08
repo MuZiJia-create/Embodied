@@ -1,0 +1,24 @@
+{
+  "task_id": "49bf41d6-a092-4ead-9853-c877e5ac129a",
+  "scene_name": "calm1",
+  "world_prompt": "[仅生成音乐]",
+  "music_prompt": "柔和钢琴 + 氛围垫 + 轻柔弦乐, ambient",
+  "status": "generating_music",
+  "output_dir": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/49bf41d6-a092-4ead-9853-c877e5ac129a",
+  "created_at": "2026-04-16T10:39:38.439448",
+  "updated_at": "2026-04-16T10:40:13.833003",
+  "progress": 90,
+  "message": "背景音乐生成完成",
+  "error": null,
+  "params": {
+    "scene_class": "outdoor",
+    "labels_fg1": "",
+    "labels_fg2": "",
+    "music_duration": 30,
+    "seed": 42,
+    "generate_music": true
+  },
+  "output_files": {
+    "background_music": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/49bf41d6-a092-4ead-9853-c877e5ac129a/background_music.wav"
+  }
+}

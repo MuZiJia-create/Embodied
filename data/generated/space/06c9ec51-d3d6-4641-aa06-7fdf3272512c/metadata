@@ -1,0 +1,24 @@
+{
+  "task_id": "06c9ec51-d3d6-4641-aa06-7fdf3272512c",
+  "scene_name": "gongfu",
+  "world_prompt": "[仅生成音乐]",
+  "music_prompt": "cinematic Chinese traditional music,\ndeep resonant war drums, slow powerful rhythm,\nguzheng, xiao flute, and erhu,\nmajestic and spiritual,\ncontrolled intensity, not aggressive,\nflowing like energy (qi),\nepic but calm, ancient martial arts atmosphere, ambient",
+  "status": "generating_music",
+  "output_dir": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/06c9ec51-d3d6-4641-aa06-7fdf3272512c",
+  "created_at": "2026-04-22T09:29:35.557277",
+  "updated_at": "2026-04-22T09:30:15.540408",
+  "progress": 90,
+  "message": "背景音乐生成完成",
+  "error": null,
+  "params": {
+    "scene_class": "outdoor",
+    "labels_fg1": "",
+    "labels_fg2": "",
+    "music_duration": 30,
+    "seed": 42,
+    "generate_music": true
+  },
+  "output_files": {
+    "background_music": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/06c9ec51-d3d6-4641-aa06-7fdf3272512c/background_music.wav"
+  }
+}

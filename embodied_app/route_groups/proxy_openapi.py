@@ -29,6 +29,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     MODEL3D_BASE = ctx["MODEL3D_BASE"]
     EMOTION_SERVICE_BASE = ctx["EMOTION_SERVICE_BASE"]
     COMFYUI_BASE = ctx["COMFYUI_BASE"]
+    AVATAR_DOWNLOAD_DIR = ctx["AVATAR_DOWNLOAD_DIR"]
     SONG_DOWNLOAD_DIR = ctx["SONG_DOWNLOAD_DIR"]
     VIDEO_DOWNLOAD_DIR = ctx["VIDEO_DOWNLOAD_DIR"]
     HUNYUAN_WORLD_BASE = ctx["HUNYUAN_WORLD_BASE"]
@@ -44,10 +45,15 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     _model3d_metadata_path = ctx["_model3d_metadata_path"]
     _load_model3d_task = ctx["_load_model3d_task"]
     _list_model3d_tasks = ctx["_list_model3d_tasks"]
+    _load_comfyui_avatar_template = ctx["_load_comfyui_avatar_template"]
     _load_comfyui_song_template = ctx["_load_comfyui_song_template"]
     _load_comfyui_video_template = ctx["_load_comfyui_video_template"]
     _find_prompt_node_id = ctx["_find_prompt_node_id"]
     _find_prompt_node_id_by_title = ctx["_find_prompt_node_id_by_title"]
+    _avatar_task_dir = ctx["_avatar_task_dir"]
+    _save_avatar_meta = ctx["_save_avatar_meta"]
+    _load_avatar_task = ctx["_load_avatar_task"]
+    _list_avatar_tasks = ctx["_list_avatar_tasks"]
     _song_task_dir = ctx["_song_task_dir"]
     _save_song_meta = ctx["_save_song_meta"]
     _load_song_task = ctx["_load_song_task"]
@@ -57,6 +63,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     _load_video_task = ctx["_load_video_task"]
     _list_video_tasks = ctx["_list_video_tasks"]
     _comfyui_url = ctx["_comfyui_url"]
+    _refresh_avatar_task = ctx["_refresh_avatar_task"]
     _refresh_video_task = ctx["_refresh_video_task"]
     _get_ref_cached = ctx["_get_ref_cached"]
     _cosyvoice_post = ctx["_cosyvoice_post"]
@@ -79,6 +86,44 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
                 logger.warning(f"[song] poll task={task_id} failed: {e}")
             time.sleep(DOWNLOAD_POLL_INTERVAL_S)
         logger.warning(f"[song] task={task_id} timed out waiting for completion")
+
+    def _watch_and_download_avatar(task_id: str):
+        deadline = time.time() + DOWNLOAD_TIMEOUT_S
+        while time.time() < deadline:
+            try:
+                task = _refresh_avatar_task(task_id, allow_download=True)
+                status = str(task.get("status") or "").lower()
+                if status in ("completed", "failed"):
+                    return
+            except Exception as e:
+                logger.warning(f"[avatar] poll task={task_id} failed: {e}")
+            time.sleep(DOWNLOAD_POLL_INTERVAL_S)
+        logger.warning(f"[avatar] task={task_id} timed out waiting for completion")
+
+    def _upload_avatar_source_to_comfyui(task_id: str, upload_name: str, image_bytes: bytes, content_type: str) -> Dict[str, Any]:
+        url = _comfyui_url("/upload/image")
+        try:
+            resp = requests.post(
+                url,
+                data={"type": "input", "overwrite": "true"},
+                files={"image": (upload_name, io.BytesIO(image_bytes), content_type or "application/octet-stream")},
+                timeout=300,
+            )
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Cannot upload image to ComfyUI: {e}")
+        txt = resp.text or ""
+        if not resp.ok:
+            raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"ComfyUI upload error: {resp.status_code}")
+        try:
+            js = resp.json()
+        except Exception:
+            raise HTTPException(status_code=502, detail=f"ComfyUI upload response is not JSON: {txt[:300]}")
+        if not isinstance(js, dict):
+            raise HTTPException(status_code=502, detail=f"Unexpected ComfyUI upload response: {js}")
+        returned_name = str(js.get("name") or js.get("filename") or upload_name).strip()
+        if not returned_name:
+            raise HTTPException(status_code=502, detail=f"ComfyUI upload missing filename: {js}")
+        return js
 
     def _watch_and_download_video(task_id: str):
         deadline = time.time() + DOWNLOAD_TIMEOUT_S
@@ -308,6 +353,145 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     @app.get("/proxy/models/{task_id}")
     def proxy_model_detail(task_id: str, _: str = Depends(verify_token)):
         return _load_model3d_task(task_id)
+
+    @app.post("/proxy/generate_avatar")
+    async def proxy_generate_avatar(
+        background_tasks: BackgroundTasks,
+        image: UploadFile = File(...),
+        avatar_name: str = Form(""),
+        lora_strength: float = Form(0.5),
+        _: str = Depends(verify_token),
+    ):
+        filename = (image.filename or "avatar_input.png").strip() or "avatar_input.png"
+        content_type = (image.content_type or "").split(";")[0].strip().lower()
+        if content_type and not content_type.startswith("image/"):
+            raise HTTPException(status_code=400, detail="image must be an image file")
+        image_bytes = await image.read()
+        if not image_bytes:
+            raise HTTPException(status_code=400, detail="image is empty")
+
+        task_id = uuid.uuid4().hex
+        prompt = _load_comfyui_avatar_template()
+        sampler_id = _find_prompt_node_id(prompt, "KSampler")
+        load_image_id = _find_prompt_node_id(prompt, "LoadImage")
+        lora_id = _find_prompt_node_id(prompt, "LoraLoader")
+        if not load_image_id or not sampler_id or not lora_id:
+            raise HTTPException(status_code=500, detail="workflow missing required avatar nodes")
+
+        constrain_id = None
+        for nid, node in (prompt or {}).items():
+            if str(node.get("class_type") or "").startswith("ConstrainImage"):
+                constrain_id = str(nid)
+                break
+
+        save_ids = [str(nid) for nid, node in (prompt or {}).items() if isinstance(node, dict) and node.get("class_type") == "SaveImage"]
+        final_save_id = None
+        for nid in save_ids:
+            node = prompt.get(nid) or {}
+            images_input = (node.get("inputs") or {}).get("images")
+            if isinstance(images_input, list) and constrain_id and str(images_input[0]) == constrain_id:
+                final_save_id = str(nid)
+                break
+        if not final_save_id and save_ids:
+            final_save_id = save_ids[-1]
+        if not final_save_id:
+            raise HTTPException(status_code=500, detail="workflow missing final SaveImage node")
+
+        seed_i = int(secrets.randbelow(2 ** 53))
+        try:
+            lora_strength_f = float(lora_strength)
+        except Exception:
+            lora_strength_f = 0.5
+
+        ext = os.path.splitext(filename)[1].lower()
+        if not ext:
+            guessed_ext = mimetypes.guess_extension(content_type or "image/png") or ".png"
+            ext = guessed_ext if guessed_ext.startswith(".") else f".{guessed_ext}"
+        upload_name = f"avatar_input_{task_id}{ext}"
+        upload_info = _upload_avatar_source_to_comfyui(task_id, upload_name, image_bytes, content_type)
+
+        prompt[load_image_id].setdefault("inputs", {})
+        prompt[load_image_id]["inputs"]["image"] = str(upload_info.get("name") or upload_name)
+        prompt[sampler_id].setdefault("inputs", {})
+        prompt[sampler_id]["inputs"]["seed"] = seed_i
+        prompt[lora_id].setdefault("inputs", {})
+        prompt[lora_id]["inputs"]["strength_model"] = lora_strength_f
+
+        for nid in save_ids:
+            prompt[nid].setdefault("inputs", {})
+            prompt[nid]["inputs"]["filename_prefix"] = f"avatar/{task_id}" if nid == final_save_id else f"avatar_raw/{task_id}"
+
+        payload = {"prompt": prompt, "client_id": uuid.uuid4().hex}
+        url = _comfyui_url("/prompt")
+        try:
+            resp = requests.post(url, json=payload, timeout=60)
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Cannot reach ComfyUI: {e}")
+        txt = resp.text or ""
+        if not resp.ok:
+            raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"ComfyUI error: {resp.status_code}")
+        try:
+            js = resp.json()
+        except Exception:
+            raise HTTPException(status_code=502, detail=f"ComfyUI response is not JSON: {txt[:300]}")
+
+        prompt_id = str(js.get("prompt_id") or "").strip()
+        number = js.get("number")
+        if not prompt_id:
+            raise HTTPException(status_code=502, detail=f"ComfyUI missing prompt_id: {js}")
+
+        os.makedirs(_avatar_task_dir(task_id), exist_ok=True)
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        source_filename = f"source{ext}"
+        with open(os.path.join(_avatar_task_dir(task_id), source_filename), "wb") as f:
+            f.write(image_bytes)
+
+        meta = {
+            "task_id": task_id,
+            "task_kind": "avatar",
+            "status": "queued",
+            "progress": 0,
+            "message": "queued",
+            "scene_name": avatar_name or task_id,
+            "avatar_name": avatar_name or task_id,
+            "prompt": "",
+            "reference_image": str((upload_info.get("name") or upload_name)),
+            "lora_strength": lora_strength_f,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            "request": {
+                "avatar_name": avatar_name or "",
+                "source_filename": filename,
+                "lora_strength": lora_strength_f,
+                "seed": seed_i,
+            },
+            "comfyui": {
+                "base": COMFYUI_BASE,
+                "prompt_id": prompt_id,
+                "number": number,
+                "final_save_node_id": final_save_id,
+                "uploaded_image": str(upload_info.get("name") or upload_name),
+                "uploaded_subfolder": str(upload_info.get("subfolder") or ""),
+            },
+            "files": {
+                "metadata": "metadata.json",
+                "source": source_filename,
+            },
+        }
+        _save_avatar_meta(task_id, meta)
+        background_tasks.add_task(_watch_and_download_avatar, task_id)
+
+        return _load_avatar_task(task_id)
+
+    @app.get("/proxy/avatars")
+    def proxy_list_avatars(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
+        items = _list_avatar_tasks()
+        sliced = items[offset: offset + limit]
+        return {"items": sliced, "total": len(items), "limit": limit, "offset": offset}
+
+    @app.get("/proxy/avatars/{task_id}")
+    def proxy_avatar_detail(task_id: str, _: str = Depends(verify_token)):
+        return _refresh_avatar_task(task_id, allow_download=True)
 
     @app.post("/proxy/generate_song")
     def proxy_generate_song(
@@ -784,6 +968,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     @app.get("/downloads/{task_kind}/{task_id}/{filename}")
     def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token_flexible)):
         base_dir = {
+            "avatar": AVATAR_DOWNLOAD_DIR,
             "space": SPACE_DOWNLOAD_DIR,
             "audio": AUDIO_DOWNLOAD_DIR,
             "model3d": MODEL3D_DOWNLOAD_DIR,

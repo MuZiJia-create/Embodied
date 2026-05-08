@@ -1,0 +1,24 @@
+{
+  "task_id": "1911d55f-992a-484a-9622-adf4a5457ad2",
+  "scene_name": "kevin2",
+  "world_prompt": "[仅生成音乐]",
+  "music_prompt": "calm,soothing, instrumental only, no vocals, piano, fast,  clean mix, high fidelity, no noise, ambient",
+  "status": "generating_music",
+  "output_dir": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/1911d55f-992a-484a-9622-adf4a5457ad2",
+  "created_at": "2026-04-16T11:04:18.762181",
+  "updated_at": "2026-04-16T11:05:19.254830",
+  "progress": 90,
+  "message": "背景音乐生成完成",
+  "error": null,
+  "params": {
+    "scene_class": "outdoor",
+    "labels_fg1": "",
+    "labels_fg2": "",
+    "music_duration": 30,
+    "seed": 42,
+    "generate_music": true
+  },
+  "output_files": {
+    "background_music": "/home/bd5090/HCS/HunyuanWorld-1.0/api_outputs/1911d55f-992a-484a-9622-adf4a5457ad2/background_music.wav"
+  }
+}
