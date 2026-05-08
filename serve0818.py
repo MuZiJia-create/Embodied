@@ -376,16 +376,19 @@ MODEL3D_BASE = os.getenv("MODEL3D_BASE", "https://3d.app.xdo.icu:443").rstrip("/
 COMFYUI_BASE = os.getenv("COMFYUI_BASE", "https://comfyui.app.xdo.icu").rstrip("/")
 EMOTION_SERVICE_BASE = os.getenv("EMOTION_SERVICE_BASE", "http://127.0.0.1:9011").rstrip("/")
 COMFYUI_SONG_WORKFLOW_PATH = os.getenv("COMFYUI_SONG_WORKFLOW_PATH", os.path.join(BASE_DIR, "HeartMula(1).json"))
+COMFYUI_VIDEO_WORKFLOW_PATH = os.getenv("COMFYUI_VIDEO_WORKFLOW_PATH", os.path.join(BASE_DIR, "ComfyUI_WanT2V.json"))
 COMFYUI_TIMEOUT_S = float(os.getenv("COMFYUI_TIMEOUT_S", "600"))
 GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
 SPACE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "space")
 AUDIO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "audio")
 MODEL3D_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "model3d")
 SONG_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "song")
+VIDEO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "video")
 os.makedirs(SPACE_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(AUDIO_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(MODEL3D_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(SONG_DOWNLOAD_DIR, exist_ok=True)
+os.makedirs(VIDEO_DOWNLOAD_DIR, exist_ok=True)
 DOWNLOAD_POLL_INTERVAL_S = float(os.getenv("DOWNLOAD_POLL_INTERVAL_S", "2.5"))
 DOWNLOAD_TIMEOUT_S = float(os.getenv("DOWNLOAD_TIMEOUT_S", "900"))
 _PROXY_TASK_KIND: Dict[str, str] = {}
@@ -541,6 +544,9 @@ SYSTEM_API_MODULES: List[Dict[str, Any]] = [
     {"code": "song_generate", "name": "歌曲生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_song", "description": "调用 ComfyUI 工作流生成歌曲。", "auth_mode": "token"},
     {"code": "song_list", "name": "歌曲历史", "category": "virtual", "method": "GET", "path": "/proxy/songs", "description": "读取歌曲历史列表。", "auth_mode": "token"},
     {"code": "song_detail", "name": "歌曲详情", "category": "virtual", "method": "GET", "path": "/proxy/songs/{task_id}", "description": "读取歌曲详情。", "auth_mode": "token"},
+    {"code": "video_generate", "name": "视频生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_video", "description": "调用 ComfyUI 工作流生成视频。", "auth_mode": "token"},
+    {"code": "video_list", "name": "视频历史", "category": "virtual", "method": "GET", "path": "/proxy/videos", "description": "读取视频历史列表。", "auth_mode": "token"},
+    {"code": "video_detail", "name": "视频详情", "category": "virtual", "method": "GET", "path": "/proxy/videos/{task_id}", "description": "读取视频详情。", "auth_mode": "token"},
     {"code": "model3d_generate", "name": "3D 模型生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_3d_model", "description": "上传图片生成 3D 模型。", "auth_mode": "token"},
     {"code": "model3d_list", "name": "3D 模型历史", "category": "virtual", "method": "GET", "path": "/proxy/models", "description": "读取 3D 模型任务列表。", "auth_mode": "token"},
     {"code": "model3d_detail", "name": "3D 模型详情", "category": "virtual", "method": "GET", "path": "/proxy/models/{task_id}", "description": "读取 3D 模型任务详情。", "auth_mode": "token"},
@@ -2118,6 +2124,8 @@ def _base_dir_for_task_kind(task_kind: str) -> Optional[str]:
         return MODEL3D_DOWNLOAD_DIR
     if task_kind == "song":
         return SONG_DOWNLOAD_DIR
+    if task_kind == "video":
+        return VIDEO_DOWNLOAD_DIR
     return None
 
 
@@ -2238,6 +2246,9 @@ def _list_model3d_tasks() -> List[Dict[str, Any]]:
 _COMFYUI_SONG_TEMPLATE_LOCK = threading.RLock()
 _COMFYUI_SONG_TEMPLATE: Optional[Dict[str, Any]] = None
 _COMFYUI_SONG_TEMPLATE_MTIME: float = 0.0
+_COMFYUI_VIDEO_TEMPLATE_LOCK = threading.RLock()
+_COMFYUI_VIDEO_TEMPLATE: Optional[Dict[str, Any]] = None
+_COMFYUI_VIDEO_TEMPLATE_MTIME: float = 0.0
 
 
 def _read_json_maybe(path: str) -> Optional[Dict[str, Any]]:
@@ -2283,6 +2294,13 @@ def _find_prompt_node_id(prompt: Dict[str, Any], class_type: str) -> Optional[st
     return None
 
 
+def _find_prompt_node_id_by_title(prompt: Dict[str, Any], title: str) -> Optional[str]:
+    for nid, node in (prompt or {}).items():
+        if isinstance(node, dict) and str((node.get("_meta") or {}).get("title") or "").strip() == title:
+            return str(nid)
+    return None
+
+
 def _load_comfyui_song_template() -> Dict[str, Any]:
     """
     读取 ComfyUI 工作流模板（prompt 格式），并返回深拷贝，避免被调用方修改缓存。
@@ -2313,6 +2331,31 @@ def _load_comfyui_song_template() -> Dict[str, Any]:
         return copy.deepcopy(_COMFYUI_SONG_TEMPLATE)
 
 
+def _load_comfyui_video_template() -> Dict[str, Any]:
+    """
+    读取 ComfyUI 文生视频工作流模板，并返回深拷贝，避免污染缓存。
+    """
+    global _COMFYUI_VIDEO_TEMPLATE, _COMFYUI_VIDEO_TEMPLATE_MTIME
+    path = (COMFYUI_VIDEO_WORKFLOW_PATH or "").strip()
+    if not path:
+        raise RuntimeError("COMFYUI_VIDEO_WORKFLOW_PATH is empty")
+    if not os.path.exists(path):
+        raise RuntimeError(f"ComfyUI video workflow template not found: {path}")
+
+    mtime = os.path.getmtime(path)
+    with _COMFYUI_VIDEO_TEMPLATE_LOCK:
+        if _COMFYUI_VIDEO_TEMPLATE is not None and _COMFYUI_VIDEO_TEMPLATE_MTIME == mtime:
+            return copy.deepcopy(_COMFYUI_VIDEO_TEMPLATE)
+
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        if not isinstance(obj, dict):
+            raise RuntimeError("ComfyUI video workflow template must be a JSON object")
+        _COMFYUI_VIDEO_TEMPLATE = obj
+        _COMFYUI_VIDEO_TEMPLATE_MTIME = mtime
+        return copy.deepcopy(_COMFYUI_VIDEO_TEMPLATE)
+
+
 def _comfyui_url(path: str) -> str:
     return _proxy_join_url(COMFYUI_BASE, path)
 
@@ -2338,12 +2381,7 @@ def _comfyui_get_history(prompt_id: str) -> Dict[str, Any]:
     return data if isinstance(data, dict) else {"raw": data}
 
 
-def _comfyui_find_audio_files(obj: Any) -> List[Dict[str, str]]:
-    """
-    从 ComfyUI history 对象里尽可能解析音频文件信息：
-    {"filename": "...", "subfolder": "...", "type": "output"}。
-    """
-    exts = (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac")
+def _comfyui_find_media_files(obj: Any, exts: Tuple[str, ...]) -> List[Dict[str, str]]:
     found: List[Dict[str, str]] = []
 
     def walk(x: Any):
@@ -2372,6 +2410,22 @@ def _comfyui_find_audio_files(obj: Any) -> List[Dict[str, str]]:
         seen.add(key)
         uniq.append(it)
     return uniq
+
+
+def _comfyui_find_audio_files(obj: Any) -> List[Dict[str, str]]:
+    """
+    从 ComfyUI history 对象里尽可能解析音频文件信息：
+    {"filename": "...", "subfolder": "...", "type": "output"}。
+    """
+    return _comfyui_find_media_files(obj, (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"))
+
+
+def _comfyui_find_video_files(obj: Any) -> List[Dict[str, str]]:
+    """
+    从 ComfyUI history 对象里尽可能解析视频文件信息：
+    {"filename": "...", "subfolder": "...", "type": "output"}。
+    """
+    return _comfyui_find_media_files(obj, (".mp4", ".webm", ".mov", ".mkv", ".avi"))
 
 
 def _comfyui_download_file(file_desc: Dict[str, str], out_path: str, req_id: str = "") -> str:
@@ -2562,6 +2616,177 @@ def _refresh_song_task(task_id: str, allow_download: bool = True) -> Dict[str, A
             _save_song_meta(task_id, meta)
 
     return _build_song_task_payload(task_id, meta)
+
+
+def _video_task_dir(task_id: str) -> str:
+    return os.path.join(VIDEO_DOWNLOAD_DIR, task_id)
+
+
+def _video_meta_path(task_id: str) -> str:
+    return os.path.join(_video_task_dir(task_id), "metadata.json")
+
+
+def _load_video_meta(task_id: str) -> Dict[str, Any]:
+    meta = _read_json_maybe(_video_meta_path(task_id))
+    if not meta:
+        raise HTTPException(status_code=404, detail="video task not found")
+    return meta
+
+
+def _save_video_meta(task_id: str, meta: Dict[str, Any]) -> None:
+    _write_json(_video_meta_path(task_id), meta)
+
+
+def _build_video_task_payload(task_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    meta = dict(meta or {})
+    files = dict(meta.get("files") or {})
+    if os.path.exists(_video_meta_path(task_id)):
+        files.setdefault("metadata", "metadata.json")
+
+    local_files: Dict[str, Any] = {}
+    for key, filename in files.items():
+        info = _local_download_info("video", task_id, filename)
+        if info:
+            local_files[key] = info
+
+    output_files = {
+        key: {
+            "filename": value["filename"],
+            "download_url": value["download_url"],
+            "media_type": value["media_type"],
+            "size": value["size"],
+        }
+        for key, value in local_files.items()
+    }
+
+    status = str(meta.get("status") or "queued").lower()
+    progress = int(meta.get("progress", 0 if status in ("queued", "pending") else 50 if status in ("running",) else 100 if status == "completed" else 0))
+    message = str(meta.get("message") or "")
+    video_name = str(meta.get("video_name") or meta.get("scene_name") or task_id).strip() or task_id
+    prompt_text = str(meta.get("prompt") or (meta.get("request") or {}).get("prompt") or "").strip()
+    negative_prompt = str(meta.get("negative_prompt") or (meta.get("request") or {}).get("negative_prompt") or "").strip()
+
+    comfyui_info = dict(meta.get("comfyui") or {})
+    prompt_id = str(comfyui_info.get("prompt_id") or meta.get("prompt_id") or "").strip()
+
+    return {
+        "task_id": task_id,
+        "task_kind": "video",
+        "status": status,
+        "progress": progress,
+        "message": message,
+        "scene_name": video_name,
+        "video_name": video_name,
+        "prompt": prompt_text,
+        "negative_prompt": negative_prompt,
+        "created_at": meta.get("created_at") or "",
+        "updated_at": meta.get("updated_at") or "",
+        "request": meta.get("request") or {},
+        "comfyui": {**comfyui_info, "prompt_id": prompt_id} if prompt_id or comfyui_info else {},
+        "files": files,
+        "output_files": output_files,
+        "local_files": local_files,
+        "auto_downloaded": bool(local_files.get("video")),
+        "proxy_poll_url": f"/proxy/videos/{task_id}",
+        "filename": (local_files.get("video") or {}).get("filename", ""),
+    }
+
+
+def _load_video_task(task_id: str) -> Dict[str, Any]:
+    meta = _load_video_meta(task_id)
+    return _build_video_task_payload(task_id, meta)
+
+
+def _list_video_tasks() -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not os.path.isdir(VIDEO_DOWNLOAD_DIR):
+        return items
+    for entry in os.scandir(VIDEO_DOWNLOAD_DIR):
+        if not entry.is_dir():
+            continue
+        try:
+            task = _load_video_task(entry.name)
+            task["_sort_ts"] = entry.stat().st_mtime
+            items.append(task)
+        except Exception as e:
+            logger.warning(f"[video] skip task {entry.name}: {e}")
+    items.sort(key=lambda x: x.get("_sort_ts", 0), reverse=True)
+    for item in items:
+        item.pop("_sort_ts", None)
+    return items
+
+
+def _refresh_video_task(task_id: str, allow_download: bool = True) -> Dict[str, Any]:
+    meta = _load_video_meta(task_id)
+    status = str(meta.get("status") or "queued").lower()
+
+    existing = meta.get("files") or {}
+    video_name = existing.get("video") or ""
+    if status == "completed" and video_name and os.path.exists(os.path.join(_video_task_dir(task_id), os.path.basename(video_name))):
+        return _build_video_task_payload(task_id, meta)
+
+    prompt_id = str((meta.get("comfyui") or {}).get("prompt_id") or meta.get("prompt_id") or "").strip()
+    if not prompt_id:
+        return _build_video_task_payload(task_id, meta)
+
+    try:
+        hist = _comfyui_get_history(prompt_id)
+    except Exception as e:
+        meta["status"] = status if status in ("queued", "running") else "queued"
+        meta["progress"] = int(meta.get("progress") or 0)
+        meta["message"] = f"comfyui unreachable: {e}"
+        meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        _save_video_meta(task_id, meta)
+        return _build_video_task_payload(task_id, meta)
+
+    outputs = hist.get("outputs") if isinstance(hist, dict) else None
+    status_obj = hist.get("status") if isinstance(hist, dict) else None
+    status_str = ""
+    if isinstance(status_obj, dict):
+        status_str = str(status_obj.get("status_str") or status_obj.get("status") or "").lower()
+
+    video_files = _comfyui_find_video_files(outputs or hist)
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+
+    if status_str in ("error", "failed"):
+        meta["status"] = "failed"
+        meta["progress"] = 100
+        meta["message"] = "comfyui failed"
+        meta["updated_at"] = now_iso
+        _save_video_meta(task_id, meta)
+        return _build_video_task_payload(task_id, meta)
+
+    if not video_files:
+        meta["status"] = "running"
+        meta["progress"] = max(int(meta.get("progress") or 0), 30)
+        meta["message"] = "running"
+        meta["updated_at"] = now_iso
+        _save_video_meta(task_id, meta)
+        return _build_video_task_payload(task_id, meta)
+
+    meta.setdefault("output_files", {})
+    meta["output_files"]["video"] = video_files[0]
+
+    if allow_download:
+        filename = os.path.basename(video_files[0].get("filename") or f"{task_id}.mp4")
+        local_path = os.path.join(_video_task_dir(task_id), filename)
+        try:
+            _comfyui_download_file(video_files[0], local_path, req_id=task_id[:8])
+            meta.setdefault("files", {})
+            meta["files"]["video"] = filename
+            meta["status"] = "completed"
+            meta["progress"] = 100
+            meta["message"] = "video ready"
+            meta["updated_at"] = now_iso
+            _save_video_meta(task_id, meta)
+        except Exception as e:
+            meta["status"] = "running"
+            meta["progress"] = max(int(meta.get("progress") or 0), 50)
+            meta["message"] = f"download pending: {e}"
+            meta["updated_at"] = now_iso
+            _save_video_meta(task_id, meta)
+
+    return _build_video_task_payload(task_id, meta)
 
 
 # ---------------------------------------------------------------------------

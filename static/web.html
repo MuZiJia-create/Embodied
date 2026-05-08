@@ -132,7 +132,7 @@
     <div id="login-view" class="absolute inset-0 z-50 flex items-center justify-center backdrop-blur-sm transition-opacity duration-500">
         <div class="glass-card p-10 w-[420px] flex flex-col gap-6 transform transition-all">
             <div class="text-center">
-                <img src="img/logo.png" alt="XEmbodied Logo" class="w-16 h-16 mx-auto rounded-2xl shadow-[0_4px_20px_rgba(192,132,252,0.4)] mb-4 animate-float object-cover border border-white/10">
+                <img src="/static/img/logo.png" alt="XEmbodied Logo" class="w-16 h-16 mx-auto rounded-2xl shadow-[0_4px_20px_rgba(192,132,252,0.4)] mb-4 animate-float object-cover border border-white/10">
                 <h2 class="text-2xl font-bold tracking-wider">XEmbodied <span class="font-light">AI</span></h2>
                 <p id="login-hint" class="text-sm text-indigo-300 mt-2 opacity-80">系统初始化：请设置管理员账号</p>
             </div>
@@ -156,7 +156,7 @@
         
         <div class="glass-card w-[280px] flex-shrink-0 flex flex-col p-4 h-full">
             <div class="flex items-center gap-3 px-4 py-6 mb-2">
-                <img src="img/logo.png" alt="Logo" class="w-8 h-8 rounded-lg object-cover shadow-sm border border-white/10">
+                <img src="/static/img/logo.png" alt="Logo" class="w-8 h-8 rounded-lg object-cover shadow-sm border border-white/10">
                 <span class="font-bold text-lg tracking-wide">XEmbodied</span>
             </div>
 
@@ -949,6 +949,108 @@ Content-Type: application/json
                         </div>
                     </div>
 
+                    <div id="ws-video_gen" class="tab-content space-y-6 max-w-5xl">
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center gap-3 mb-4">
+                                    <div class="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-400/20 flex items-center justify-center text-rose-300 text-xl"><i class="fa-solid fa-film"></i></div>
+                                    <div>
+                                        <h3 class="text-xl font-semibold text-white">视频生成 (ComfyUI)</h3>
+                                        <p class="text-sm text-slate-400">输入提示词并调用 Wan 2.2 文生视频工作流，生成视频、支持在线预览和历史记录。</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">视频名称（可选）</label>
+                                        <input id="video_name" class="dream-input" placeholder="如：portrait_turn_demo" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">正向提示词</label>
+                                        <textarea id="video_prompt" rows="5" class="dream-input resize-none" placeholder="输入你希望生成的视频描述..."></textarea>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-slate-400 mb-2">负向提示词（可选）</label>
+                                        <textarea id="video_negative_prompt" rows="3" class="dream-input resize-none" placeholder="可选：覆盖工作流内置 negative prompt"></textarea>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">宽度</label>
+                                            <input id="video_width" type="number" min="256" max="2048" value="640" class="dream-input" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">高度</label>
+                                            <input id="video_height" type="number" min="256" max="2048" value="640" class="dream-input" />
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-3 gap-4">
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">时长（秒）</label>
+                                            <input id="video_duration" type="number" min="1" max="30" step="0.5" value="5" class="dream-input" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">FPS</label>
+                                            <input id="video_fps" type="number" min="1" max="60" step="1" value="16" class="dream-input" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm text-slate-400 mb-2">seed（可选）</label>
+                                            <input id="video_seed" type="number" class="dream-input" placeholder="留空则随机" />
+                                        </div>
+                                    </div>
+                                    <label class="inline-flex items-center gap-2 text-sm text-slate-400">
+                                        <input id="video_lightning_lora" type="checkbox" class="accent-rose-400" />
+                                        <span>启用 Lightning LoRA</span>
+                                    </label>
+                                    <div class="flex gap-4 pt-2">
+                                        <button id="btn_video_generate" class="btn-dream"><i class="fa-solid fa-film"></i> 生成视频</button>
+                                        <button id="btn_video_doc" class="btn-glass"><i class="fa-solid fa-code"></i> 查看接口示例</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <h4 class="text-lg font-semibold text-white mb-4">接口展示</h4>
+                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
+<pre id="video_api_preview" class="whitespace-pre-wrap">POST /proxy/generate_video
+Content-Type: application/json
+
+{
+  "video_name": "portrait_turn_demo",
+  "prompt": "Beautiful young European woman with honey blonde hair turning back over shoulder, cinematic slow-motion portrait.",
+  "negative_prompt": "overexposed, static frame, blurry details",
+  "width": 640,
+  "height": 640,
+  "duration_seconds": 5,
+  "fps": 16
+}</pre>
+                                </div>
+                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+                                    <div class="text-sm text-slate-400 mb-2">返回结果预览</div>
+                                    <pre id="video_result" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[160px]">点击“生成视频”后显示结果...</pre>
+                                </div>
+                                <div id="video_action_links" class="flex gap-3 flex-wrap mt-4"></div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-4 mb-4">
+                                    <div>
+                                        <h4 class="text-lg font-semibold text-white">最新视频预览</h4>
+                                        <div id="video_current_meta" class="text-sm text-slate-400 mt-1">当前未选择历史视频</div>
+                                    </div>
+                                </div>
+                                <video id="video_player" controls class="w-full rounded-2xl border border-white/10 bg-black/30"></video>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <h4 class="text-lg font-semibold text-white">历史视频列表</h4>
+                                    <button id="btn_video_history_refresh" class="btn-glass text-xs"><i class="fa-solid fa-rotate-right"></i> 刷新</button>
+                                </div>
+                                <div id="video_history_list" class="space-y-2 max-h-[320px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">正在加载历史视频...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <div id="ws-user_admin" class="tab-content space-y-6 max-w-6xl">
                         <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
                             <div class="glass-card p-6 bg-black/10 xl:col-span-1">
@@ -1281,7 +1383,7 @@ Content-Type: application/json
                     { id: 'audio_gen', icon: 'fa-music', title: '音频生成', desc: '生成符合场景需求的环境音效或背景音乐序列。', action: '进入模块', color: 'fuchsia' },
                     { id: 'song_gen', icon: 'fa-compact-disc', title: '歌曲生成', desc: '输入 tags 与歌词，调用局域网 ComfyUI 工作流生成歌曲音频并保存历史。', action: '进入模块', color: 'fuchsia' },
                     { id: 'model3d', icon: 'fa-cube', title: '3D模型生成', desc: '基于单张参考图生成 GLB 模型，支持本地预览、下载与历史记录。', action: '进入模块', color: 'cyan' },
-                    { id: 'video_gen', icon: 'fa-film', title: '视频生成', desc: '多通道视音频流的同步生成、渲染与视频流下发。', action: '模块规划中', color: 'slate' }
+                    { id: 'video_gen', icon: 'fa-film', title: '视频生成', desc: '输入提示词生成视频，支持参数配置、结果预览与历史记录。', action: '进入模块', color: 'rose' }
                 ]
             },
             interact: {
@@ -1323,6 +1425,7 @@ Content-Type: application/json
          let currentModuleKey = "voice";
          let currentAudioTaskId = "";
          let currentSongTaskId = "";
+         let currentVideoTaskId = "";
          let adminUsersCache = [];
          let adminOpenapiClientsCache = [];
          let adminOpenapiModulesCache = [];
@@ -1416,6 +1519,7 @@ Content-Type: application/json
         function resetSessionUiState() {
             currentAudioTaskId = "";
             currentSongTaskId = "";
+            currentVideoTaskId = "";
             resetEmotionAnalysisState();
             resetOpenApiAdminState();
             closeWorkspace();
@@ -1504,6 +1608,7 @@ Content-Type: application/json
             loadSceneHistory().catch(() => {});
             loadAudioHistory().catch(() => {});
             loadSongHistory().catch(() => {});
+            loadVideoHistory().catch(() => {});
             loadModel3dHistory().catch(() => {});
         }
 
@@ -1613,7 +1718,7 @@ Content-Type: application/json
                 };
                 
                 const cssClass = colorMap[card.color] || colorMap['slate'];
-                const interactiveVirtualCards = ['space', 'audio_gen', 'song_gen', 'model3d'];
+                const interactiveVirtualCards = ['space', 'audio_gen', 'song_gen', 'model3d', 'video_gen'];
                 const isInteractive =
                     (key === 'voice') ||
                     (key === 'virtual' && interactiveVirtualCards.includes(card.id)) ||
@@ -1698,7 +1803,7 @@ Content-Type: application/json
             },
             video_gen: {
                 title: '虚拟人与空间 Studio',
-                badge: '模块规划中',
+                badge: '视频生成（ComfyUI）',
                 tabs: virtualTabs
             },
             map_view: {
@@ -1724,6 +1829,7 @@ Content-Type: application/json
             space: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
             audio: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30',
             model3d: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+            video: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
             emotion: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
             admin: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
         };
@@ -1741,6 +1847,7 @@ Content-Type: application/json
                         tabId === 'space' ? workspaceBadgeClassMap.space :
                         (tabId === 'audio_gen' || tabId === 'song_gen') ? workspaceBadgeClassMap.audio :
                         tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
+                        tabId === 'video_gen' ? workspaceBadgeClassMap.video :
                         tabId === 'map_view' ? workspaceBadgeClassMap.emotion :
                         (tabId === 'api_admin' || tabId === 'user_admin') ? workspaceBadgeClassMap.admin :
                         virtualTabs.includes(tabId) ? workspaceBadgeClassMap.planning :
@@ -1771,6 +1878,9 @@ Content-Type: application/json
             }
             if (tabId === 'song_gen') {
                 setTimeout(() => loadSongHistory().catch(err => console.warn('loadSongHistory@openWorkspace failed', err)), 0);
+            }
+            if (tabId === 'video_gen') {
+                setTimeout(() => loadVideoHistory().catch(err => console.warn('loadVideoHistory@openWorkspace failed', err)), 0);
             }
             if (tabId === 'model3d') {
                 setTimeout(() => loadModel3dHistory().catch(err => console.warn('loadModel3dHistory@openWorkspace failed', err)), 0);
@@ -1820,6 +1930,7 @@ Content-Type: application/json
             if (tabId === 'space') loadSceneHistory().catch(() => {});
             if (tabId === 'audio_gen') loadAudioHistory().catch(() => {});
             if (tabId === 'song_gen') loadSongHistory().catch(() => {});
+            if (tabId === 'video_gen') loadVideoHistory().catch(() => {});
             if (tabId === 'model3d') loadModel3dHistory().catch(() => {});
             if (tabId === 'api_admin') {
                 loadOpenApiClients().catch(() => {});
@@ -3056,6 +3167,34 @@ Content-Type: application/json
             return payload;
         }
 
+        function buildVideoPayload() {
+            const prompt = document.getElementById('video_prompt')?.value.trim() || '';
+            const negativePrompt = document.getElementById('video_negative_prompt')?.value.trim() || '';
+            const videoName = document.getElementById('video_name')?.value.trim() || '';
+            const width = Number(document.getElementById('video_width')?.value || 640);
+            const height = Number(document.getElementById('video_height')?.value || 640);
+            const durationSeconds = Number(document.getElementById('video_duration')?.value || 5);
+            const fps = Number(document.getElementById('video_fps')?.value || 16);
+            const seedRaw = (document.getElementById('video_seed')?.value || '').trim();
+            const enableLightning = !!document.getElementById('video_lightning_lora')?.checked;
+
+            const payload = {
+                prompt,
+                width,
+                height,
+                duration_seconds: durationSeconds,
+                fps,
+                enable_lightning_lora: enableLightning
+            };
+            if (videoName) payload.video_name = videoName;
+            if (negativePrompt) payload.negative_prompt = negativePrompt;
+            if (seedRaw) {
+                const seed = Number(seedRaw);
+                if (!Number.isNaN(seed)) payload.seed = seed;
+            }
+            return payload;
+        }
+
         function getModel3dPreset(quality) {
             const presets = {
                 fast: { num_inference_steps: 5, guidance_scale: 5.0, octree_resolution: 128, texture: false },
@@ -3686,6 +3825,95 @@ Content-Type: application/json
             }
         }
 
+        function updateVideoCurrentMeta(task) {
+            const metaEl = document.getElementById('video_current_meta');
+            if (!metaEl) return;
+            if (!task) {
+                metaEl.textContent = '当前未选择历史视频';
+                return;
+            }
+            metaEl.textContent = `${task.video_name || task.scene_name || 'unnamed_video'} · task_id: ${task.task_id || '-'}`;
+        }
+
+        function highlightVideoHistoryItem(taskId) {
+            currentVideoTaskId = taskId || '';
+            document.querySelectorAll('#video_history_list [data-video-task-id]').forEach(el => {
+                const active = el.getAttribute('data-video-task-id') === currentVideoTaskId;
+                el.classList.toggle('ring-2', active);
+                el.classList.toggle('ring-rose-400', active);
+                el.classList.toggle('bg-rose-500/10', active);
+                el.classList.toggle('border-rose-400/40', active);
+            });
+        }
+
+        async function selectVideoTask(task, autoPlay = false) {
+            if (!task) return;
+            const player = document.getElementById('video_player');
+            const files = task.local_files || task.output_files || {};
+            const mainVideo = files.video || null;
+            const videoUrl = withAuthToken(mainVideo?.download_url || '');
+            highlightVideoHistoryItem(task.task_id || '');
+            updateVideoCurrentMeta(task);
+            renderTaskStatus('video_result', { source: 'history' }, task);
+            if (player && videoUrl) {
+                player.src = videoUrl;
+                player.load();
+                if (autoPlay) {
+                    await player.play().catch(() => {});
+                }
+            }
+        }
+
+        function renderVideoActions(task) {
+            const wrap = document.getElementById('video_action_links');
+            const player = document.getElementById('video_player');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const files = task.local_files || task.output_files || {};
+            const mainVideo = files.video || null;
+            const videoUrl = withAuthToken(mainVideo?.download_url || '');
+            const metadataUrl = withAuthToken(files.metadata?.download_url || '');
+            highlightVideoHistoryItem(task.task_id || '');
+            updateVideoCurrentMeta(task);
+
+            if (videoUrl) {
+                const playBtn = createActionButton('播放 video', 'play', 'dream');
+                playBtn.onclick = async () => {
+                    await withButtonBusy(playBtn, '播放中...', '已切换', async () => {
+                        if (player) {
+                            player.src = videoUrl;
+                            player.load();
+                            await player.play().catch(() => {});
+                        }
+                    });
+                };
+                wrap.appendChild(playBtn);
+
+                const dlBtn = createActionButton('下载 video', 'download');
+                dlBtn.onclick = async () => {
+                    await withButtonBusy(dlBtn, '下载中...', '已下载', async () => {
+                        forceDownload(videoUrl, mainVideo?.filename || '');
+                    });
+                };
+                wrap.appendChild(dlBtn);
+
+                if (player) {
+                    player.src = videoUrl;
+                    player.load();
+                }
+            }
+
+            if (metadataUrl) {
+                const metaBtn = createActionButton('下载 metadata', 'file-code');
+                metaBtn.onclick = async () => {
+                    await withButtonBusy(metaBtn, '下载中...', '已下载', async () => {
+                        forceDownload(metadataUrl, files.metadata?.filename || 'metadata.json');
+                    });
+                };
+                wrap.appendChild(metaBtn);
+            }
+        }
+
         function renderTaskStatus(resultId, payload, task) {
             const outputFiles = task.output_files || {};
             const localFiles = task.local_files || {};
@@ -3723,6 +3951,11 @@ Content-Type: application/json
             if (resultId === 'song_result' && task.status === 'completed') {
                 renderSongActions(task);
                 loadSongHistory();
+            }
+
+            if (resultId === 'video_result' && task.status === 'completed') {
+                renderVideoActions(task);
+                loadVideoHistory();
             }
 
             if (resultId === 'model3d_result' && (task.status === 'completed' || task.status === 'succeeded')) {
@@ -3799,6 +4032,27 @@ Content-Type: application/json
                     stopTaskPolling(resultId);
                     document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
                     showToast('歌曲状态查询失败');
+                }
+            };
+            await poll();
+            const timer = setInterval(poll, 2500);
+            taskPollers.set(resultId, timer);
+        }
+
+        async function startVideoPolling(taskId, resultId, payload) {
+            stopTaskPolling(resultId);
+            const poll = async () => {
+                try {
+                    const task = await fetchJsonWithTextFallback(`/proxy/videos/${taskId}`, { headers: getAuthHeaders() });
+                    renderTaskStatus(resultId, payload, task);
+                    if (['completed', 'failed'].includes(String(task.status || '').toLowerCase())) {
+                        stopTaskPolling(resultId);
+                        showToast(String(task.status || '').toLowerCase() === 'completed' ? '视频已生成，文件已由后端下载' : '视频生成失败');
+                    }
+                } catch (error) {
+                    stopTaskPolling(resultId);
+                    document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
+                    showToast('视频状态查询失败');
                 }
             };
             await poll();
@@ -4002,6 +4256,51 @@ Content-Type: application/json
             }
         }
 
+        async function loadVideoHistory() {
+            const listEl = document.getElementById('video_history_list');
+            if (!listEl) return;
+            listEl.innerHTML = '<div class="text-slate-500">正在加载历史视频...</div>';
+            try {
+                const data = await fetchJsonWithTextFallback(`/proxy/videos?limit=50&offset=0`, { headers: getAuthHeaders() });
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (!items.length) {
+                    listEl.innerHTML = '<div class="text-slate-500">暂无历史视频</div>';
+                    return;
+                }
+                listEl.innerHTML = '';
+                items.forEach((task, index) => {
+                    const item = document.createElement('button');
+                    item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.setAttribute('data-video-task-id', task.task_id || '');
+
+                    const files = task.local_files || task.output_files || {};
+                    const mainVideo = files.video || null;
+                    const playable = !!(mainVideo && mainVideo.download_url);
+                    const status = String(task.status || '').toLowerCase();
+                    const statusHint = status === 'completed'
+                        ? (playable ? '可立即播放' : '等待本地下载完成')
+                        : (status || 'queued');
+
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '🆕 ' : ''}${task.video_name || task.scene_name || 'unnamed_video'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id || ''}</div><div class="text-[11px] ${playable ? 'text-emerald-300' : 'text-slate-400'} mt-1">${statusHint}</div>`;
+                    item.onclick = async () => {
+                        if (!task.task_id) return;
+                        try {
+                            const detail = await fetchJsonWithTextFallback(`/proxy/videos/${task.task_id}`, { headers: getAuthHeaders() });
+                            await selectVideoTask(detail, false);
+                        } catch (error) {
+                            showToast(`加载视频详情失败：${error.message}`);
+                        }
+                    };
+                    listEl.appendChild(item);
+                });
+                if (items.length) {
+                    highlightVideoHistoryItem(currentVideoTaskId || items[0].task_id || '');
+                }
+            } catch (error) {
+                listEl.innerHTML = `<div class="text-rose-300">历史视频加载失败：${error.message}</div>`;
+            }
+        }
+
         function renderModel3dActions(task) {
             const wrap = document.getElementById('model3d_action_links');
             if (!wrap) return;
@@ -4140,6 +4439,9 @@ Content-Type: application/json
             const btnSongGenerate = document.getElementById('btn_song_generate');
             const btnSongDoc = document.getElementById('btn_song_doc');
             const btnSongHistoryRefresh = document.getElementById('btn_song_history_refresh');
+            const btnVideoGenerate = document.getElementById('btn_video_generate');
+            const btnVideoDoc = document.getElementById('btn_video_doc');
+            const btnVideoHistoryRefresh = document.getElementById('btn_video_history_refresh');
             const btnViewerReset = document.getElementById('btn_viewer_reset');
             const btnViewerSpin = document.getElementById('btn_viewer_spin');
             const btnModel3dGenerate = document.getElementById('btn_model3d_generate');
@@ -4285,6 +4587,42 @@ Content-Type: application/json
                 btnSongHistoryRefresh.onclick = async () => {
                     await loadSongHistory();
                     showToast('历史歌曲已刷新');
+                };
+            }
+
+            if (btnVideoGenerate) {
+                btnVideoGenerate.onclick = async () => {
+                    const payload = buildVideoPayload();
+                    if (!payload.prompt) return showToast('请先输入视频提示词');
+                    updateApiPreview('video_api_preview', '/proxy/generate_video', payload);
+                    document.getElementById('video_result').textContent = '正在提交视频任务...';
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_video`, {
+                            method: 'POST',
+                            headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        document.getElementById('video_result').textContent = JSON.stringify(data, null, 2);
+                        showToast(`视频任务已提交：${data.task_id}`);
+                        if (data.task_id) startVideoPolling(data.task_id, 'video_result', payload);
+                    } catch (error) {
+                        document.getElementById('video_result').textContent = `提交失败：${error.message}`;
+                        showToast(`视频生成失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnVideoDoc) {
+                btnVideoDoc.onclick = () => {
+                    updateApiPreview('video_api_preview', '/proxy/generate_video', buildVideoPayload());
+                    showToast('已更新视频生成接口示例');
+                };
+            }
+
+            if (btnVideoHistoryRefresh) {
+                btnVideoHistoryRefresh.onclick = async () => {
+                    await loadVideoHistory();
+                    showToast('历史视频已刷新');
                 };
             }
 

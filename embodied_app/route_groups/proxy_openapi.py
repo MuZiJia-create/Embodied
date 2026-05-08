@@ -30,6 +30,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     EMOTION_SERVICE_BASE = ctx["EMOTION_SERVICE_BASE"]
     COMFYUI_BASE = ctx["COMFYUI_BASE"]
     SONG_DOWNLOAD_DIR = ctx["SONG_DOWNLOAD_DIR"]
+    VIDEO_DOWNLOAD_DIR = ctx["VIDEO_DOWNLOAD_DIR"]
     HUNYUAN_WORLD_BASE = ctx["HUNYUAN_WORLD_BASE"]
     SPACE_DOWNLOAD_DIR = ctx["SPACE_DOWNLOAD_DIR"]
     AUDIO_DOWNLOAD_DIR = ctx["AUDIO_DOWNLOAD_DIR"]
@@ -44,12 +45,19 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     _load_model3d_task = ctx["_load_model3d_task"]
     _list_model3d_tasks = ctx["_list_model3d_tasks"]
     _load_comfyui_song_template = ctx["_load_comfyui_song_template"]
+    _load_comfyui_video_template = ctx["_load_comfyui_video_template"]
     _find_prompt_node_id = ctx["_find_prompt_node_id"]
+    _find_prompt_node_id_by_title = ctx["_find_prompt_node_id_by_title"]
     _song_task_dir = ctx["_song_task_dir"]
     _save_song_meta = ctx["_save_song_meta"]
     _load_song_task = ctx["_load_song_task"]
     _list_song_tasks = ctx["_list_song_tasks"]
+    _video_task_dir = ctx["_video_task_dir"]
+    _save_video_meta = ctx["_save_video_meta"]
+    _load_video_task = ctx["_load_video_task"]
+    _list_video_tasks = ctx["_list_video_tasks"]
     _comfyui_url = ctx["_comfyui_url"]
+    _refresh_video_task = ctx["_refresh_video_task"]
     _get_ref_cached = ctx["_get_ref_cached"]
     _cosyvoice_post = ctx["_cosyvoice_post"]
     _dify_call_blocking = ctx["_dify_call_blocking"]
@@ -71,6 +79,19 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
                 logger.warning(f"[song] poll task={task_id} failed: {e}")
             time.sleep(DOWNLOAD_POLL_INTERVAL_S)
         logger.warning(f"[song] task={task_id} timed out waiting for completion")
+
+    def _watch_and_download_video(task_id: str):
+        deadline = time.time() + DOWNLOAD_TIMEOUT_S
+        while time.time() < deadline:
+            try:
+                task = _refresh_video_task(task_id, allow_download=True)
+                status = str(task.get("status") or "").lower()
+                if status in ("completed", "failed"):
+                    return
+            except Exception as e:
+                logger.warning(f"[video] poll task={task_id} failed: {e}")
+            time.sleep(DOWNLOAD_POLL_INTERVAL_S)
+        logger.warning(f"[video] task={task_id} timed out waiting for completion")
 
     @app.post("/proxy/generate_3d_model")
     def proxy_generate_3d_model(body: Dict[str, Any] = Body(...), _: str = Depends(verify_token)):
@@ -405,6 +426,156 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     def proxy_song_detail(task_id: str, _: str = Depends(verify_token)):
         return _refresh_song_task(task_id, allow_download=True)
 
+    @app.post("/proxy/generate_video")
+    def proxy_generate_video(
+        body: Dict[str, Any] = Body(...),
+        background_tasks: BackgroundTasks = None,
+        _: str = Depends(verify_token),
+    ):
+        prompt_text = str(body.get("prompt") or "").strip()
+        negative_prompt = str(body.get("negative_prompt") or "").strip()
+        video_name = str(body.get("video_name") or body.get("scene_name") or "").strip()
+        if not prompt_text:
+            raise HTTPException(status_code=400, detail="prompt is required")
+
+        task_id = uuid.uuid4().hex
+        prompt = _load_comfyui_video_template()
+        positive_id = _find_prompt_node_id_by_title(prompt, "CLIP Text Encode (Positive Prompt)")
+        negative_id = _find_prompt_node_id_by_title(prompt, "CLIP Text Encode (Negative Prompt)")
+        latent_id = _find_prompt_node_id(prompt, "EmptyHunyuanLatentVideo")
+        save_id = _find_prompt_node_id(prompt, "SaveVideo")
+        fps_id = _find_prompt_node_id_by_title(prompt, "Float (FPS)")
+        duration_id = _find_prompt_node_id_by_title(prompt, "Float (Duration)")
+        lightning_id = _find_prompt_node_id_by_title(prompt, "Enable Lightning LoRA")
+        if not positive_id or not latent_id or not save_id or not fps_id or not duration_id:
+            raise HTTPException(status_code=500, detail="workflow missing required video nodes")
+
+        try:
+            width_i = int(body.get("width")) if body.get("width") is not None else int(prompt[latent_id]["inputs"].get("width") or 640)
+        except Exception:
+            width_i = int(prompt[latent_id]["inputs"].get("width") or 640)
+        try:
+            height_i = int(body.get("height")) if body.get("height") is not None else int(prompt[latent_id]["inputs"].get("height") or 640)
+        except Exception:
+            height_i = int(prompt[latent_id]["inputs"].get("height") or 640)
+        try:
+            duration_seconds_f = float(body.get("duration_seconds")) if body.get("duration_seconds") is not None else float(prompt[duration_id]["inputs"].get("value") or 5)
+        except Exception:
+            duration_seconds_f = float(prompt[duration_id]["inputs"].get("value") or 5)
+        try:
+            fps_f = float(body.get("fps")) if body.get("fps") is not None else float(prompt[fps_id]["inputs"].get("value") or 16)
+        except Exception:
+            fps_f = float(prompt[fps_id]["inputs"].get("value") or 16)
+
+        width_i = max(256, min(2048, width_i))
+        height_i = max(256, min(2048, height_i))
+        duration_seconds_f = max(1.0, min(30.0, duration_seconds_f))
+        fps_f = max(1.0, min(60.0, fps_f))
+
+        seed = body.get("seed")
+        try:
+            seed_i = int(seed) if seed is not None and str(seed).strip() != "" else int(secrets.randbelow(2 ** 53))
+        except Exception:
+            seed_i = int(secrets.randbelow(2 ** 53))
+
+        prompt[positive_id].setdefault("inputs", {})
+        prompt[positive_id]["inputs"]["text"] = prompt_text
+        if negative_prompt and negative_id:
+            prompt[negative_id].setdefault("inputs", {})
+            prompt[negative_id]["inputs"]["text"] = negative_prompt
+
+        prompt[latent_id].setdefault("inputs", {})
+        prompt[latent_id]["inputs"]["width"] = width_i
+        prompt[latent_id]["inputs"]["height"] = height_i
+
+        prompt[fps_id].setdefault("inputs", {})
+        prompt[fps_id]["inputs"]["value"] = fps_f
+        prompt[duration_id].setdefault("inputs", {})
+        prompt[duration_id]["inputs"]["value"] = duration_seconds_f
+
+        if lightning_id and body.get("enable_lightning_lora") is not None:
+            prompt[lightning_id].setdefault("inputs", {})
+            prompt[lightning_id]["inputs"]["value"] = bool(body.get("enable_lightning_lora"))
+
+        for node in prompt.values():
+            if isinstance(node, dict) and node.get("class_type") == "KSamplerAdvanced":
+                inputs = node.setdefault("inputs", {})
+                if str(inputs.get("add_noise") or "").lower() == "enable":
+                    inputs["noise_seed"] = seed_i
+
+        prompt[save_id].setdefault("inputs", {})
+        prompt[save_id]["inputs"]["filename_prefix"] = f"video/{task_id}"
+
+        payload = {"prompt": prompt, "client_id": uuid.uuid4().hex}
+        url = _comfyui_url("/prompt")
+        try:
+            resp = requests.post(url, json=payload, timeout=60)
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Cannot reach ComfyUI: {e}")
+        txt = resp.text or ""
+        if not resp.ok:
+            raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"ComfyUI error: {resp.status_code}")
+        try:
+            js = resp.json()
+        except Exception:
+            raise HTTPException(status_code=502, detail=f"ComfyUI response is not JSON: {txt[:300]}")
+
+        prompt_id = str(js.get("prompt_id") or "").strip()
+        number = js.get("number")
+        if not prompt_id:
+            raise HTTPException(status_code=502, detail=f"ComfyUI missing prompt_id: {js}")
+
+        os.makedirs(_video_task_dir(task_id), exist_ok=True)
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        meta = {
+            "task_id": task_id,
+            "task_kind": "video",
+            "status": "queued",
+            "progress": 0,
+            "message": "queued",
+            "scene_name": video_name or task_id,
+            "video_name": video_name or task_id,
+            "prompt": prompt_text,
+            "negative_prompt": negative_prompt,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            "request": {
+                "video_name": video_name or "",
+                "prompt": prompt_text,
+                "negative_prompt": negative_prompt,
+                "width": width_i,
+                "height": height_i,
+                "duration_seconds": duration_seconds_f,
+                "fps": fps_f,
+                "seed": seed_i,
+                "enable_lightning_lora": bool(body.get("enable_lightning_lora")) if body.get("enable_lightning_lora") is not None else None,
+            },
+            "comfyui": {
+                "base": COMFYUI_BASE,
+                "prompt_id": prompt_id,
+                "number": number,
+            },
+            "files": {
+                "metadata": "metadata.json",
+            },
+        }
+        _save_video_meta(task_id, meta)
+
+        if background_tasks is not None:
+            background_tasks.add_task(_watch_and_download_video, task_id)
+
+        return _load_video_task(task_id)
+
+    @app.get("/proxy/videos")
+    def proxy_list_videos(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
+        items = _list_video_tasks()
+        sliced = items[offset: offset + limit]
+        return {"items": sliced, "total": len(items), "limit": limit, "offset": offset}
+
+    @app.get("/proxy/videos/{task_id}")
+    def proxy_video_detail(task_id: str, _: str = Depends(verify_token)):
+        return _refresh_video_task(task_id, allow_download=True)
+
     def _openapi_job_parts(job_id: str) -> Tuple[str, str]:
         prefix, sep, raw_id = str(job_id or "").partition(":")
         if not sep or not prefix or not raw_id:
@@ -617,6 +788,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
             "audio": AUDIO_DOWNLOAD_DIR,
             "model3d": MODEL3D_DOWNLOAD_DIR,
             "song": SONG_DOWNLOAD_DIR,
+            "video": VIDEO_DOWNLOAD_DIR,
         }.get(task_kind)
         if not base_dir:
             raise HTTPException(status_code=404, detail="未知文件类型")
