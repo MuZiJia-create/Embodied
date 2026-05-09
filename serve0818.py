@@ -376,17 +376,20 @@ MODEL3D_BASE = os.getenv("MODEL3D_BASE", "https://3d.app.xdo.icu:443").rstrip("/
 COMFYUI_BASE = os.getenv("COMFYUI_BASE", "https://comfyui.app.xdo.icu").rstrip("/")
 EMOTION_SERVICE_BASE = os.getenv("EMOTION_SERVICE_BASE", "http://127.0.0.1:9011").rstrip("/")
 COMFYUI_AVATAR_WORKFLOW_PATH = os.getenv("COMFYUI_AVATAR_WORKFLOW_PATH", os.path.join(BASE_DIR, "ComfyUI_Avatar2D_Cartoon.json"))
+COMFYUI_POSE_WORKFLOW_PATH = os.getenv("COMFYUI_POSE_WORKFLOW_PATH", os.path.join(BASE_DIR, "ComfyUI_HYMotion1.json"))
 COMFYUI_SONG_WORKFLOW_PATH = os.getenv("COMFYUI_SONG_WORKFLOW_PATH", os.path.join(BASE_DIR, "HeartMula(1).json"))
 COMFYUI_VIDEO_WORKFLOW_PATH = os.getenv("COMFYUI_VIDEO_WORKFLOW_PATH", os.path.join(BASE_DIR, "ComfyUI_WanT2V.json"))
 COMFYUI_TIMEOUT_S = float(os.getenv("COMFYUI_TIMEOUT_S", "600"))
 GENERATED_DIR = os.getenv("GENERATED_DIR", os.path.join(DATA_DIR, "generated"))
 AVATAR_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "avatar")
+POSE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "pose")
 SPACE_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "space")
 AUDIO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "audio")
 MODEL3D_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "model3d")
 SONG_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "song")
 VIDEO_DOWNLOAD_DIR = os.path.join(GENERATED_DIR, "video")
 os.makedirs(AVATAR_DOWNLOAD_DIR, exist_ok=True)
+os.makedirs(POSE_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(SPACE_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(AUDIO_DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(MODEL3D_DOWNLOAD_DIR, exist_ok=True)
@@ -542,6 +545,9 @@ SYSTEM_API_MODULES: List[Dict[str, Any]] = [
     {"code": "avatar_generate", "name": "2D 数字人生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_avatar", "description": "上传人物图并调用 ComfyUI 工作流生成 2D 数字人形象。", "auth_mode": "token"},
     {"code": "avatar_list", "name": "2D 数字人历史", "category": "virtual", "method": "GET", "path": "/proxy/avatars", "description": "读取 2D 数字人历史列表。", "auth_mode": "token"},
     {"code": "avatar_detail", "name": "2D 数字人详情", "category": "virtual", "method": "GET", "path": "/proxy/avatars/{task_id}", "description": "读取 2D 数字人详情。", "auth_mode": "token"},
+    {"code": "pose_generate", "name": "姿态生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_pose", "description": "调用 ComfyUI HY-Motion 工作流生成动作数据，并支持 3D 预览与导出。", "auth_mode": "token"},
+    {"code": "pose_list", "name": "姿态历史", "category": "virtual", "method": "GET", "path": "/proxy/poses", "description": "读取姿态生成历史列表。", "auth_mode": "token"},
+    {"code": "pose_detail", "name": "姿态详情", "category": "virtual", "method": "GET", "path": "/proxy/poses/{task_id}", "description": "读取姿态生成详情。", "auth_mode": "token"},
     {"code": "space_generate", "name": "空间生成", "category": "virtual", "method": "POST", "path": "/proxy/generate_space_only", "description": "文本生成空间场景。", "auth_mode": "token"},
     {"code": "space_generate_image", "name": "图生空间", "category": "virtual", "method": "POST", "path": "/proxy/generate_scene_from_image", "description": "由图片生成空间场景。", "auth_mode": "token"},
     {"code": "space_tasks", "name": "空间任务列表", "category": "virtual", "method": "GET", "path": "/proxy/tasks", "description": "读取空间任务列表。", "auth_mode": "token"},
@@ -2124,6 +2130,8 @@ def _submit_multipart_proxy(endpoint: str, files: Dict[str, Any], data: Dict[str
 def _base_dir_for_task_kind(task_kind: str) -> Optional[str]:
     if task_kind == "avatar":
         return AVATAR_DOWNLOAD_DIR
+    if task_kind == "pose":
+        return POSE_DOWNLOAD_DIR
     if task_kind == "space":
         return SPACE_DOWNLOAD_DIR
     if task_kind == "audio":
@@ -2257,6 +2265,9 @@ _COMFYUI_SONG_TEMPLATE_MTIME: float = 0.0
 _COMFYUI_AVATAR_TEMPLATE_LOCK = threading.RLock()
 _COMFYUI_AVATAR_TEMPLATE: Optional[Dict[str, Any]] = None
 _COMFYUI_AVATAR_TEMPLATE_MTIME: float = 0.0
+_COMFYUI_POSE_TEMPLATE_LOCK = threading.RLock()
+_COMFYUI_POSE_TEMPLATE: Optional[Dict[str, Any]] = None
+_COMFYUI_POSE_TEMPLATE_MTIME: float = 0.0
 _COMFYUI_VIDEO_TEMPLATE_LOCK = threading.RLock()
 _COMFYUI_VIDEO_TEMPLATE: Optional[Dict[str, Any]] = None
 _COMFYUI_VIDEO_TEMPLATE_MTIME: float = 0.0
@@ -2367,6 +2378,31 @@ def _load_comfyui_avatar_template() -> Dict[str, Any]:
         return copy.deepcopy(_COMFYUI_AVATAR_TEMPLATE)
 
 
+def _load_comfyui_pose_template() -> Dict[str, Any]:
+    """
+    读取 ComfyUI HY-Motion 工作流模板，并返回深拷贝，避免污染缓存。
+    """
+    global _COMFYUI_POSE_TEMPLATE, _COMFYUI_POSE_TEMPLATE_MTIME
+    path = (COMFYUI_POSE_WORKFLOW_PATH or "").strip()
+    if not path:
+        raise RuntimeError("COMFYUI_POSE_WORKFLOW_PATH is empty")
+    if not os.path.exists(path):
+        raise RuntimeError(f"ComfyUI pose workflow template not found: {path}")
+
+    mtime = os.path.getmtime(path)
+    with _COMFYUI_POSE_TEMPLATE_LOCK:
+        if _COMFYUI_POSE_TEMPLATE is not None and _COMFYUI_POSE_TEMPLATE_MTIME == mtime:
+            return copy.deepcopy(_COMFYUI_POSE_TEMPLATE)
+
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        if not isinstance(obj, dict):
+            raise RuntimeError("ComfyUI pose workflow template must be a JSON object")
+        _COMFYUI_POSE_TEMPLATE = obj
+        _COMFYUI_POSE_TEMPLATE_MTIME = mtime
+        return copy.deepcopy(_COMFYUI_POSE_TEMPLATE)
+
+
 def _load_comfyui_video_template() -> Dict[str, Any]:
     """
     读取 ComfyUI 文生视频工作流模板，并返回深拷贝，避免污染缓存。
@@ -2461,7 +2497,7 @@ def _comfyui_find_image_files(obj: Any) -> List[Dict[str, str]]:
     从 ComfyUI history 对象里尽可能解析图片文件信息：
     {"filename": "...", "subfolder": "...", "type": "output"}。
     """
-    return _comfyui_find_media_files(obj, (".png", ".jpg", ".jpeg", ".webp", ".bmp"))
+    return _comfyui_find_media_files(obj, (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"))
 
 
 def _comfyui_find_video_files(obj: Any) -> List[Dict[str, str]]:
@@ -2470,6 +2506,54 @@ def _comfyui_find_video_files(obj: Any) -> List[Dict[str, str]]:
     {"filename": "...", "subfolder": "...", "type": "output"}。
     """
     return _comfyui_find_media_files(obj, (".mp4", ".webm", ".mov", ".mkv", ".avi"))
+
+
+def _comfyui_find_motion_asset_files(obj: Any) -> List[Dict[str, str]]:
+    """
+    从 ComfyUI history 对象里尽可能解析姿态/动画导出文件：
+    {"filename": "...", "subfolder": "...", "type": "output"}。
+    """
+    return _comfyui_find_media_files(obj, (".glb", ".gltf", ".fbx", ".npz"))
+
+
+def _comfyui_find_named_strings(obj: Any, names: Tuple[str, ...]) -> List[str]:
+    found: List[str] = []
+    name_set = {str(name or "").strip() for name in names if str(name or "").strip()}
+
+    def walk(x: Any):
+        if isinstance(x, dict):
+            for key, value in x.items():
+                if key in name_set:
+                    if isinstance(value, str):
+                        found.append(value)
+                    elif isinstance(value, list):
+                        for item in value:
+                            if isinstance(item, str):
+                                found.append(item)
+                walk(value)
+        elif isinstance(x, list):
+            for item in x:
+                walk(item)
+
+    walk(obj)
+    return found
+
+
+def _pick_pose_preview_file(files: List[Dict[str, str]]) -> Optional[Dict[str, str]]:
+    if not files:
+        return None
+
+    def score(file_desc: Dict[str, str]) -> Tuple[int, str]:
+        name = str(file_desc.get("filename") or "").lower()
+        if name.endswith(".gif"):
+            return (0, name)
+        if name.endswith(".webp"):
+            return (1, name)
+        if name.endswith(".png") or name.endswith(".jpg") or name.endswith(".jpeg"):
+            return (2, name)
+        return (9, name)
+
+    return sorted(files, key=score)[0]
 
 
 def _comfyui_download_file(file_desc: Dict[str, str], out_path: str, req_id: str = "") -> str:
@@ -2498,14 +2582,14 @@ def _comfyui_download_file(file_desc: Dict[str, str], out_path: str, req_id: str
                 for chunk in resp.iter_content(1024 * 256):
                     if chunk:
                         f.write(chunk)
-            logger.info(f"[song][{req_id}] downloaded -> {out_path}")
+            logger.info(f"[comfyui][{req_id}] downloaded -> {out_path}")
             return out_path
         finally:
             try:
                 resp.close()
             except Exception:
                 pass
-    raise RuntimeError(f"download audio from ComfyUI failed: {last_error or 'unknown'}")
+    raise RuntimeError(f"download file from ComfyUI failed: {last_error or 'unknown'}")
 
 
 def _build_song_task_payload(task_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
@@ -2841,6 +2925,257 @@ def _refresh_avatar_task(task_id: str, allow_download: bool = True) -> Dict[str,
             _save_avatar_meta(task_id, meta)
 
     return _build_avatar_task_payload(task_id, meta)
+
+
+def _pose_task_dir(task_id: str) -> str:
+    return os.path.join(POSE_DOWNLOAD_DIR, task_id)
+
+
+def _pose_meta_path(task_id: str) -> str:
+    return os.path.join(_pose_task_dir(task_id), "metadata.json")
+
+
+def _load_pose_meta(task_id: str) -> Dict[str, Any]:
+    meta = _read_json_maybe(_pose_meta_path(task_id))
+    if not meta:
+        raise HTTPException(status_code=404, detail="pose task not found")
+    return meta
+
+
+def _save_pose_meta(task_id: str, meta: Dict[str, Any]) -> None:
+    _write_json(_pose_meta_path(task_id), meta)
+
+
+def _build_pose_task_payload(task_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    meta = dict(meta or {})
+    files = dict(meta.get("files") or {})
+    if os.path.exists(_pose_meta_path(task_id)):
+        files.setdefault("metadata", "metadata.json")
+
+    local_files: Dict[str, Any] = {}
+    for key, filename in files.items():
+        info = _local_download_info("pose", task_id, filename)
+        if info:
+            local_files[key] = info
+
+    output_files = {
+        key: {
+            "filename": value["filename"],
+            "download_url": value["download_url"],
+            "media_type": value["media_type"],
+            "size": value["size"],
+        }
+        for key, value in local_files.items()
+    }
+
+    status = str(meta.get("status") or "queued").lower()
+    progress = int(meta.get("progress", 0 if status in ("queued", "pending") else 50 if status in ("running",) else 100 if status == "completed" else 0))
+    message = str(meta.get("message") or "")
+    pose_name = str(meta.get("pose_name") or meta.get("scene_name") or task_id).strip() or task_id
+    prompt_text = str(meta.get("prompt") or (meta.get("request") or {}).get("prompt") or "").strip()
+    duration_seconds = meta.get("duration_seconds")
+    if duration_seconds is None:
+        duration_seconds = (meta.get("request") or {}).get("duration_seconds")
+
+    comfyui_info = dict(meta.get("comfyui") or {})
+    prompt_id = str(comfyui_info.get("prompt_id") or meta.get("prompt_id") or "").strip()
+    preview_file = local_files.get("preview") or local_files.get("gif") or local_files.get("image") or {}
+    downloadable_ready = any(
+        local_files.get(key)
+        for key in ("preview", "gif", "image", "glb", "gltf", "fbx", "npz", "motion_json")
+    )
+
+    return {
+        "task_id": task_id,
+        "task_kind": "pose",
+        "status": status,
+        "progress": progress,
+        "message": message,
+        "scene_name": pose_name,
+        "pose_name": pose_name,
+        "prompt": prompt_text,
+        "duration_seconds": duration_seconds,
+        "created_at": meta.get("created_at") or "",
+        "updated_at": meta.get("updated_at") or "",
+        "request": meta.get("request") or {},
+        "comfyui": {**comfyui_info, "prompt_id": prompt_id} if prompt_id or comfyui_info else {},
+        "files": files,
+        "output_files": output_files,
+        "local_files": local_files,
+        "auto_downloaded": downloadable_ready,
+        "proxy_poll_url": f"/proxy/poses/{task_id}",
+        "filename": preview_file.get("filename", ""),
+    }
+
+
+def _load_pose_task(task_id: str) -> Dict[str, Any]:
+    meta = _load_pose_meta(task_id)
+    return _build_pose_task_payload(task_id, meta)
+
+
+def _list_pose_tasks() -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not os.path.isdir(POSE_DOWNLOAD_DIR):
+        return items
+    for entry in os.scandir(POSE_DOWNLOAD_DIR):
+        if not entry.is_dir():
+            continue
+        try:
+            task = _load_pose_task(entry.name)
+            task["_sort_ts"] = entry.stat().st_mtime
+            items.append(task)
+        except Exception as e:
+            logger.warning(f"[pose] skip task {entry.name}: {e}")
+    items.sort(key=lambda x: x.get("_sort_ts", 0), reverse=True)
+    for item in items:
+        item.pop("_sort_ts", None)
+    return items
+
+
+def _refresh_pose_task(task_id: str, allow_download: bool = True) -> Dict[str, Any]:
+    meta = _load_pose_meta(task_id)
+    status = str(meta.get("status") or "queued").lower()
+
+    existing = meta.get("files") or {}
+    existing_local_keys: List[str] = []
+    for key in ("preview", "gif", "image", "glb", "fbx", "npz", "motion_json"):
+        filename = str(existing.get(key) or "").strip()
+        if filename and os.path.exists(os.path.join(_pose_task_dir(task_id), os.path.basename(filename))):
+            existing_local_keys.append(key)
+
+    has_local_motion_json = "motion_json" in existing_local_keys
+    has_local_pose_files = bool(existing_local_keys)
+    if status == "completed" and has_local_motion_json:
+        return _build_pose_task_payload(task_id, meta)
+
+    prompt_id = str((meta.get("comfyui") or {}).get("prompt_id") or meta.get("prompt_id") or "").strip()
+    if status == "completed" and has_local_pose_files and not prompt_id:
+        return _build_pose_task_payload(task_id, meta)
+    if not prompt_id:
+        return _build_pose_task_payload(task_id, meta)
+
+    try:
+        hist = _comfyui_get_history(prompt_id)
+    except Exception as e:
+        if status == "completed" and has_local_pose_files:
+            return _build_pose_task_payload(task_id, meta)
+        meta["status"] = status if status in ("queued", "running") else "queued"
+        meta["progress"] = int(meta.get("progress") or 0)
+        meta["message"] = f"comfyui unreachable: {e}"
+        meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        _save_pose_meta(task_id, meta)
+        return _build_pose_task_payload(task_id, meta)
+
+    outputs = hist.get("outputs") if isinstance(hist, dict) else None
+    status_obj = hist.get("status") if isinstance(hist, dict) else None
+    status_str = ""
+    if isinstance(status_obj, dict):
+        status_str = str(status_obj.get("status_str") or status_obj.get("status") or "").lower()
+
+    preview_candidates = _comfyui_find_image_files(outputs or hist)
+    preview_file = _pick_pose_preview_file(preview_candidates)
+    asset_files = _comfyui_find_motion_asset_files(outputs or hist)
+    motion_data_values = _comfyui_find_named_strings(outputs or hist, ("motion_data",))
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+
+    if status_str in ("error", "failed"):
+        meta["status"] = "failed"
+        meta["progress"] = 100
+        meta["message"] = "comfyui failed"
+        meta["updated_at"] = now_iso
+        _save_pose_meta(task_id, meta)
+        return _build_pose_task_payload(task_id, meta)
+
+    if not preview_file and not asset_files and not motion_data_values:
+        if status_str in ("success", "completed", "succeeded"):
+            meta["status"] = "completed"
+            meta["progress"] = 100
+            meta["message"] = "completed but no downloadable pose preview detected"
+        else:
+            meta["status"] = "running"
+            meta["progress"] = max(int(meta.get("progress") or 0), 30)
+            meta["message"] = "running"
+        meta["updated_at"] = now_iso
+        _save_pose_meta(task_id, meta)
+        return _build_pose_task_payload(task_id, meta)
+
+    meta.setdefault("output_files", {})
+    if preview_file:
+        meta["output_files"]["preview"] = preview_file
+
+    for file_desc in asset_files:
+        filename = str(file_desc.get("filename") or "")
+        ext = os.path.splitext(filename)[1].lower()
+        key = ""
+        if ext in (".glb", ".gltf"):
+            key = "glb"
+        elif ext == ".fbx":
+            key = "fbx"
+        elif ext == ".npz":
+            key = "npz"
+        if key and key not in meta["output_files"]:
+            meta["output_files"][key] = file_desc
+
+    meta.setdefault("files", {})
+    download_errors: List[str] = []
+
+    if allow_download and preview_file:
+        preview_filename = os.path.basename(preview_file.get("filename") or f"{task_id}.gif")
+        preview_path = os.path.join(_pose_task_dir(task_id), preview_filename)
+        if not os.path.exists(preview_path):
+            try:
+                _comfyui_download_file(preview_file, preview_path, req_id=task_id[:8])
+            except Exception as e:
+                download_errors.append(str(e))
+        if os.path.exists(preview_path):
+            meta["files"]["preview"] = preview_filename
+
+    if allow_download:
+        for key in ("glb", "fbx", "npz"):
+            file_desc = (meta.get("output_files") or {}).get(key)
+            if not isinstance(file_desc, dict):
+                continue
+            asset_filename = os.path.basename(file_desc.get("filename") or f"{task_id}{os.path.splitext(file_desc.get('filename') or '')[1]}")
+            asset_path = os.path.join(_pose_task_dir(task_id), asset_filename)
+            if not os.path.exists(asset_path):
+                try:
+                    _comfyui_download_file(file_desc, asset_path, req_id=task_id[:8])
+                except Exception as e:
+                    download_errors.append(str(e))
+            if os.path.exists(asset_path):
+                meta["files"][key] = asset_filename
+
+        if motion_data_values:
+            motion_text = str(motion_data_values[0] or "")
+            if motion_text:
+                motion_filename = "motion_data.json"
+                motion_path = os.path.join(_pose_task_dir(task_id), motion_filename)
+                try:
+                    os.makedirs(_pose_task_dir(task_id), exist_ok=True)
+                    with open(motion_path, "w", encoding="utf-8") as f:
+                        f.write(motion_text)
+                    meta["files"]["motion_json"] = motion_filename
+                except Exception as e:
+                    download_errors.append(str(e))
+
+    local_ready = False
+    for key in ("preview", "glb", "fbx", "npz", "motion_json"):
+        filename = str((meta.get("files") or {}).get(key) or "").strip()
+        if filename and os.path.exists(os.path.join(_pose_task_dir(task_id), os.path.basename(filename))):
+            local_ready = True
+            break
+
+    if local_ready or not allow_download:
+        meta["status"] = "completed"
+        meta["progress"] = 100
+        meta["message"] = "pose ready"
+    else:
+        meta["status"] = "running"
+        meta["progress"] = max(int(meta.get("progress") or 0), 50)
+        meta["message"] = f"download pending: {download_errors[0]}" if download_errors else "download pending"
+    meta["updated_at"] = now_iso
+    _save_pose_meta(task_id, meta)
+    return _build_pose_task_payload(task_id, meta)
 
 
 def _video_task_dir(task_id: str) -> str:

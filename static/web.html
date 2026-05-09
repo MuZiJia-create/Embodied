@@ -491,30 +491,94 @@ lora_strength=0.5</pre>
                                     <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-400/20 flex items-center justify-center text-emerald-300 text-xl"><i class="fa-solid fa-person-walking"></i></div>
                                     <div>
                                         <h3 class="text-xl font-semibold text-white">姿态生成</h3>
-                                        <p class="text-sm text-slate-400">占位页：动作驱动参数与接口草案展示</p>
+                                        <p class="text-sm text-slate-400">输入动作提示词，调用 HY-Motion 工作流生成动作数据，并直接在页面内完成 3D 预览与导出。</p>
                                     </div>
                                 </div>
                                 <div class="space-y-4">
-                                    <textarea rows="5" class="dream-input resize-none" placeholder="例如：根据演讲语义生成自然站姿、指向动作与转身节奏"></textarea>
-                                    <div class="grid grid-cols-2 gap-4">
-                                        <input class="dream-input" placeholder="动作风格：自然 / 夸张 / 稳重" />
-                                        <input class="dream-input" placeholder="时长：如 30s" />
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="text-sm text-slate-300 block mb-2">任务名称</label>
+                                            <input id="pose_name" class="dream-input" placeholder="如：host_greeting_pose" />
+                                        </div>
+                                        <div>
+                                            <label class="text-sm text-slate-300 block mb-2">动作时长（秒）</label>
+                                            <input id="pose_duration" type="number" min="1" max="60" value="5" class="dream-input" />
+                                        </div>
                                     </div>
-                                    <button class="btn-dream" onclick="showToast('姿态生成占位页已就绪')"><i class="fa-solid fa-person-rays"></i> 生成入口占位</button>
+                                    <div>
+                                        <label class="text-sm text-slate-300 block mb-2">动作提示词</label>
+                                        <textarea id="pose_prompt" rows="6" class="dream-input resize-none" placeholder="例如：The person waves hello, steps forward confidently, then points to the screen and nods."></textarea>
+                                    </div>
+                                    <div>
+                                        <div>
+                                            <label class="text-sm text-slate-300 block mb-2">随机种子（可选）</label>
+                                            <input id="pose_seed" class="dream-input" placeholder="留空则随机" />
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                        <button id="btn_pose_generate" class="btn-dream w-full h-12 justify-center"><i class="fa-solid fa-person-rays"></i> 生成姿态</button>
+                                        <button id="btn_pose_doc" class="btn-glass w-full h-12 justify-center"><i class="fa-solid fa-code"></i> 查看接口示例</button>
+                                    </div>
+                                    <div class="flex flex-wrap gap-2 text-xs text-slate-400">
+                                        <span class="mini-chip"><i class="fa-solid fa-cube"></i> 结果主路径：3D Viewer</span>
+                                        <span class="mini-chip"><i class="fa-solid fa-file-code"></i> 数据载体：motion JSON</span>
+                                        <span class="mini-chip"><i class="fa-solid fa-download"></i> 模型导出：Export GLB</span>
+                                    </div>
                                 </div>
                             </div>
                             <div class="glass-card p-6 bg-black/10">
-                                <h4 class="text-lg font-semibold text-white mb-4">接口规划</h4>
-                                <div class="rounded-2xl border border-white/10 bg-black/30 p-4 overflow-auto text-sm leading-7 text-slate-300">
-<pre class="whitespace-pre-wrap">POST /api/pose/generate
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <h4 class="text-lg font-semibold text-white">接口示例</h4>
+                                    <span class="text-xs px-2 py-1 rounded-full border border-emerald-400/20 bg-emerald-500/10 text-emerald-200">HY-Motion / ComfyUI</span>
+                                </div>
+<pre id="pose_api_preview" class="whitespace-pre-wrap">POST /proxy/generate_pose
+Content-Type: application/json
 
 {
-  "prompt": "科技讲解动作序列",
-  "style": "natural",
-  "duration": 30
+  "prompt": "The person waves hello, steps forward, then points to the screen.",
+  "pose_name": "host_greeting_pose",
+  "duration_seconds": 5
 }</pre>
+                                <div class="mt-4">
+                                    <h4 class="text-lg font-semibold text-white mb-3">任务状态</h4>
+                                    <pre id="pose_result" class="whitespace-pre-wrap text-sm text-emerald-300 min-h-[180px]">提交后会在这里显示姿态任务详情...</pre>
+                                    <div class="flex items-center justify-between gap-3 mt-4 mb-3">
+                                        <div class="text-sm text-slate-300">任务操作</div>
+                                        <div class="text-xs text-slate-500">优先使用左侧 3D 预览器内的 Export GLB</div>
+                                    </div>
+                                    <div id="pose_action_links" class="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 rounded-2xl border border-white/10 bg-black/20 min-h-[88px]"></div>
                                 </div>
-                                <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-400">可在此接动作曲线、骨骼数据或动画片段预览。</div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6">
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <div>
+                                        <h4 class="text-lg font-semibold text-white">3D 动作预览</h4>
+                                        <div id="pose_current_meta" class="text-sm text-slate-400 mt-1">当前未选择历史姿态任务</div>
+                                    </div>
+                                    <span class="text-xs text-slate-500">节点同款播放器，内置 Export GLB</span>
+                                </div>
+                                <div class="rounded-3xl border border-white/10 bg-black/30 overflow-hidden">
+                                    <iframe
+                                        id="pose_viewer_frame"
+                                        src="/static/hymotion/viewer_motion.html"
+                                        title="HY-Motion 3D viewer"
+                                        class="w-full h-[620px] block bg-[#1a1a2e]"
+                                    ></iframe>
+                                </div>
+                                <div id="pose_preview_empty" class="text-sm text-slate-500 mt-4">等待任务完成后装载 3D motion 数据。导出 GLB 请直接使用预览器内的 `Export GLB` 按钮。</div>
+                                <div id="pose_preview_fallback" class="text-xs text-slate-600 mt-2"></div>
+                                <div class="mt-3 text-xs text-slate-500">如果当前任务暂时只有 FBX / NPZ 或兼容 GIF，右侧操作区会显示补充下载按钮，但页面结果仍以 3D 节点预览为主。</div>
+                            </div>
+                            <div class="glass-card p-6 bg-black/10">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <h4 class="text-lg font-semibold text-white">历史姿态任务</h4>
+                                    <button id="btn_pose_history_refresh" class="btn-glass text-xs"><i class="fa-solid fa-rotate-right"></i> 刷新</button>
+                                </div>
+                                <div id="pose_history_list" class="space-y-2 max-h-[620px] overflow-y-auto text-sm text-slate-300">
+                                    <div class="text-slate-500">正在加载历史姿态任务...</div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1406,7 +1470,7 @@ Content-Type: application/json
                 title: "虚拟人与空间", desc: "构建具有丰富表现力的 3D/2D 虚拟数字人形象及物理环境渲染。", icon: "fa-user-astronaut",
                 cards: [
                     { id: 'avatar', icon: 'fa-vr-cardboard', title: '2D 数字人生成', desc: '上传人物图片，调用 ComfyUI 卡通风格工作流生成 2D 数字人结果图。', action: '进入模块', color: 'indigo' },
-                    { id: 'pose_gen', icon: 'fa-person-walking', title: '姿态生成', desc: '根据语义与节奏生成自然的躯干肢体动作。', action: '模块规划中', color: 'slate' },
+                    { id: 'pose_gen', icon: 'fa-person-walking', title: '姿态生成', desc: '输入动作提示词，调用 HY-Motion 工作流生成 3D 动作数据，并在页面内预览与导出。', action: '进入模块', color: 'cyan' },
                     { id: 'lips', icon: 'fa-comment-dots', title: '口型生成', desc: '基于音频特征提取，驱动高精度、时序对齐的口型变化。', action: '模块规划中', color: 'slate' },
                     { id: 'expression', icon: 'fa-face-smile-wink', title: '表情生成', desc: '生成符合当前对话语境的面部微表情与肌肉运动。', action: '模块规划中', color: 'slate' },
                     { id: 'space', icon: 'fa-cubes', title: '空间生成', desc: '构建虚拟人所在的 3D 物理与声学环境空间。', action: '进入模块', color: 'cyan' },
@@ -1454,6 +1518,7 @@ Content-Type: application/json
          let authRole = localStorage.getItem("auth_role") || "";
          let currentModuleKey = "voice";
          let currentAvatarTaskId = "";
+         let currentPoseTaskId = "";
          let currentAudioTaskId = "";
          let currentSongTaskId = "";
          let currentVideoTaskId = "";
@@ -1549,6 +1614,7 @@ Content-Type: application/json
 
         function resetSessionUiState() {
             currentAvatarTaskId = "";
+            currentPoseTaskId = "";
             currentAudioTaskId = "";
             currentSongTaskId = "";
             currentVideoTaskId = "";
@@ -1638,6 +1704,7 @@ Content-Type: application/json
             applyRoleUI();
             renderCards('voice');
             loadAvatarHistory().catch(() => {});
+            loadPoseHistory().catch(() => {});
             loadSceneHistory().catch(() => {});
             loadAudioHistory().catch(() => {});
             loadSongHistory().catch(() => {});
@@ -1751,7 +1818,7 @@ Content-Type: application/json
                 };
                 
                 const cssClass = colorMap[card.color] || colorMap['slate'];
-                const interactiveVirtualCards = ['avatar', 'space', 'audio_gen', 'song_gen', 'model3d', 'video_gen'];
+                const interactiveVirtualCards = ['avatar', 'pose_gen', 'space', 'audio_gen', 'song_gen', 'model3d', 'video_gen'];
                 const isInteractive =
                     (key === 'voice') ||
                     (key === 'virtual' && interactiveVirtualCards.includes(card.id)) ||
@@ -1801,7 +1868,7 @@ Content-Type: application/json
             },
             pose_gen: {
                 title: '虚拟人与空间 Studio',
-                badge: '模块规划中',
+                badge: '姿态生成（ComfyUI）',
                 tabs: virtualTabs
             },
             lips: {
@@ -1877,7 +1944,7 @@ Content-Type: application/json
                 if (badgeEl) {
                     badgeEl.textContent = config.badge;
                     badgeEl.className = 'px-2 py-0.5 rounded text-[10px] font-mono border ' + (
-                        tabId === 'space' ? workspaceBadgeClassMap.space :
+                        (tabId === 'space' || tabId === 'pose_gen') ? workspaceBadgeClassMap.space :
                         (tabId === 'audio_gen' || tabId === 'song_gen') ? workspaceBadgeClassMap.audio :
                         tabId === 'model3d' ? workspaceBadgeClassMap.model3d :
                         tabId === 'video_gen' ? workspaceBadgeClassMap.video :
@@ -1905,6 +1972,9 @@ Content-Type: application/json
             switchWorkspaceTab(tabId);
             if (tabId === 'avatar') {
                 setTimeout(() => loadAvatarHistory().catch(err => console.warn('loadAvatarHistory@openWorkspace failed', err)), 0);
+            }
+            if (tabId === 'pose_gen') {
+                setTimeout(() => loadPoseHistory().catch(err => console.warn('loadPoseHistory@openWorkspace failed', err)), 0);
             }
             if (tabId === 'space') {
                 setTimeout(() => loadSceneHistory().catch(err => console.warn('loadSceneHistory@openWorkspace failed', err)), 0);
@@ -1964,6 +2034,7 @@ Content-Type: application/json
 
             if (['tts', 'clone', 'asr'].includes(tabId)) fetchSpeakers();
             if (tabId === 'avatar') loadAvatarHistory().catch(() => {});
+            if (tabId === 'pose_gen') loadPoseHistory().catch(() => {});
             if (tabId === 'space') loadSceneHistory().catch(() => {});
             if (tabId === 'audio_gen') loadAudioHistory().catch(() => {});
             if (tabId === 'song_gen') loadSongHistory().catch(() => {});
@@ -1978,6 +2049,7 @@ Content-Type: application/json
             if (tabId === 'user_admin') loadAdminUsers().catch(() => {});
 
             requestAnimationFrame(() => {
+                if (tabId === 'pose_gen') notifyPoseViewerResize();
                 if (tabId === 'space') resizeViewer(spaceViewer, document.getElementById('space_viewer'));
                 if (tabId === 'model3d') resizeViewer(model3dViewer, document.getElementById('model3d_viewer'));
                 if (tabId === 'map_view') emotionChart?.resize();
@@ -3158,6 +3230,9 @@ Content-Type: application/json
         const taskPollers = new Map();
         let spaceViewer = null;
         let model3dViewer = null;
+        let poseViewerReady = false;
+        let poseViewerInitialized = false;
+        let poseViewerLoadedMotionId = '';
 
         function slugifySceneName(input, fallback = 'demo_scene') {
             const value = (input || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
@@ -3195,6 +3270,25 @@ Content-Type: application/json
             const loraStrength = Number(loraStrengthRaw);
             if (!Number.isNaN(loraStrength)) {
                 payload.lora_strength = loraStrength;
+            }
+            return payload;
+        }
+
+        function buildPosePayload() {
+            const prompt = document.getElementById('pose_prompt')?.value.trim() || '';
+            const poseName = document.getElementById('pose_name')?.value.trim() || '';
+            const durationRaw = Number(document.getElementById('pose_duration')?.value || 5);
+            const seedRaw = (document.getElementById('pose_seed')?.value || '').trim();
+            const durationSeconds = !Number.isNaN(durationRaw) && durationRaw > 0 ? durationRaw : 5;
+
+            const payload = {
+                prompt,
+                duration_seconds: durationSeconds
+            };
+            if (poseName) payload.pose_name = poseName;
+            if (seedRaw) {
+                const seed = Number(seedRaw);
+                if (!Number.isNaN(seed)) payload.seed = seed;
             }
             return payload;
         }
@@ -3845,6 +3939,231 @@ Content-Type: application/json
             }
         }
 
+        function getPoseViewerFrame() {
+            return document.getElementById('pose_viewer_frame');
+        }
+
+        function resetPoseViewer() {
+            const frame = getPoseViewerFrame();
+            if (!frame) return;
+            poseViewerReady = false;
+            poseViewerInitialized = false;
+            poseViewerLoadedMotionId = '';
+            frame.src = `/static/hymotion/viewer_motion.html?ts=${Date.now()}`;
+        }
+
+        function initPoseViewer() {
+            const frame = getPoseViewerFrame();
+            if (!frame || poseViewerInitialized) return;
+            poseViewerInitialized = true;
+            frame.addEventListener('load', () => {
+                poseViewerReady = false;
+                requestAnimationFrame(() => notifyPoseViewerResize());
+            });
+        }
+
+        function notifyPoseViewerResize() {
+            const frame = getPoseViewerFrame();
+            if (!frame?.contentWindow) return;
+            frame.contentWindow.postMessage({
+                type: 'RESIZE',
+                width: frame.clientWidth,
+                height: frame.clientHeight
+            }, '*');
+        }
+
+        async function waitForPoseViewerReady(timeoutMs = 4000) {
+            const started = Date.now();
+            while (!poseViewerReady && Date.now() - started < timeoutMs) {
+                await sleep(50);
+            }
+            return poseViewerReady;
+        }
+
+        window.addEventListener('message', (event) => {
+            const frame = getPoseViewerFrame();
+            if (!frame || event.source !== frame.contentWindow) return;
+            if (event.data?.type === 'VIEWER_READY') {
+                poseViewerReady = true;
+                notifyPoseViewerResize();
+            }
+        });
+
+        async function loadPoseMotionIntoViewer(task) {
+            const files = task?.local_files || task?.output_files || {};
+            const motionFile = files.motion_json || null;
+            const hintEl = document.getElementById('pose_preview_empty');
+            const fallbackEl = document.getElementById('pose_preview_fallback');
+            const motionUrl = motionFile?.download_url || '';
+            const previewFile = files.preview || files.gif || files.image || null;
+            const previewName = previewFile?.filename || '';
+            const viewerKey = `${task?.task_id || ''}:${motionFile?.filename || ''}`;
+
+            initPoseViewer();
+
+            if (!motionUrl) {
+                const pendingKey = `pending:${task?.task_id || 'none'}:${String(task?.status || '').toLowerCase()}`;
+                if (fallbackEl) {
+                    fallbackEl.textContent = previewName
+                        ? `当前任务存在备用预览文件：${previewName}`
+                        : '';
+                }
+                if (hintEl) {
+                    const status = String(task?.status || '').toLowerCase();
+                    if (!task) hintEl.textContent = '等待任务完成后装载 3D motion 数据。';
+                    else if (status === 'failed') hintEl.textContent = `任务失败：${task.message || '请检查后端日志'}`;
+                    else if (status === 'completed') hintEl.textContent = '当前任务未返回 motion_data，因此无法加载 3D 节点预览。';
+                    else hintEl.textContent = '任务运行中，待 3D 节点返回 motion_data 后会自动装载。';
+                }
+                if (poseViewerLoadedMotionId !== pendingKey) {
+                    resetPoseViewer();
+                    poseViewerLoadedMotionId = pendingKey;
+                }
+                return false;
+            }
+
+            if (poseViewerLoadedMotionId === viewerKey) {
+                if (hintEl) hintEl.textContent = '3D 预览已装载，可直接在预览器内播放、切换显示项并导出 GLB。';
+                if (fallbackEl) fallbackEl.textContent = previewName ? `备用预览文件：${previewName}` : '';
+                return true;
+            }
+
+            try {
+                const motionData = await fetchJsonWithTextFallback(withAuthToken(motionUrl), { headers: getAuthHeaders() });
+                await waitForPoseViewerReady();
+                const frame = getPoseViewerFrame();
+                if (!frame?.contentWindow) throw new Error('pose viewer is not ready');
+                frame.contentWindow.postMessage({
+                    type: 'LOAD_MOTION',
+                    motionData,
+                    timestamp: Date.now()
+                }, '*');
+                poseViewerLoadedMotionId = viewerKey;
+                if (hintEl) hintEl.textContent = '3D 预览已装载，可直接在预览器内播放、切换显示项并导出 GLB。';
+                if (fallbackEl) fallbackEl.textContent = previewName ? `备用预览文件：${previewName}` : '';
+                notifyPoseViewerResize();
+                return true;
+            } catch (error) {
+                console.error('[pose-viewer] load failed', error);
+                if (hintEl) hintEl.textContent = `3D 预览加载失败：${error.message}`;
+                if (fallbackEl) fallbackEl.textContent = previewName ? `备用预览文件：${previewName}` : '';
+                return false;
+            }
+        }
+
+        function updatePoseCurrentMeta(task) {
+            const metaEl = document.getElementById('pose_current_meta');
+            if (!metaEl) return;
+            if (!task) {
+                metaEl.textContent = '当前未选择历史姿态任务';
+                return;
+            }
+            const poseName = task.pose_name || task.scene_name || 'unnamed_pose';
+            const status = String(task.status || 'queued').toLowerCase();
+            const durationSeconds = task.duration_seconds ?? task.request?.duration_seconds;
+            metaEl.textContent = `${poseName} · task_id: ${task.task_id || '-'} · status: ${status}${durationSeconds ? ` · ${durationSeconds}s` : ''}`;
+        }
+
+        function highlightPoseHistoryItem(taskId) {
+            currentPoseTaskId = taskId || '';
+            document.querySelectorAll('#pose_history_list [data-pose-task-id]').forEach(el => {
+                const active = el.getAttribute('data-pose-task-id') === currentPoseTaskId;
+                el.classList.toggle('ring-2', active);
+                el.classList.toggle('ring-emerald-400', active);
+                el.classList.toggle('bg-emerald-500/10', active);
+                el.classList.toggle('border-emerald-400/40', active);
+            });
+        }
+
+        function syncPosePreview(task) {
+            loadPoseMotionIntoViewer(task).catch(error => {
+                console.error('[pose-preview] sync failed', error);
+            });
+        }
+
+        async function selectPoseTask(task) {
+            if (!task) return;
+            highlightPoseHistoryItem(task.task_id || '');
+            updatePoseCurrentMeta(task);
+            syncPosePreview(task);
+            renderTaskStatus('pose_result', { source: 'history' }, task);
+        }
+
+        function renderPoseActions(task) {
+            const wrap = document.getElementById('pose_action_links');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const files = task.local_files || task.output_files || {};
+            const previewFile = files.preview || files.gif || files.image || null;
+            const previewUrl = withAuthToken(previewFile?.download_url || '');
+            const glbFile = files.glb || files.model || null;
+            const fbxFile = files.fbx || null;
+            const npzFile = files.npz || null;
+            const motionJsonFile = files.motion_json || null;
+            const metadataUrl = withAuthToken(files.metadata?.download_url || '');
+
+            highlightPoseHistoryItem(task.task_id || '');
+            updatePoseCurrentMeta(task);
+            syncPosePreview(task);
+
+            const stylePoseActionButton = (btn) => {
+                if (!btn) return btn;
+                btn.classList.add('w-full', 'h-11', 'justify-center', 'text-sm');
+                return btn;
+            };
+
+            if (motionJsonFile?.download_url) {
+                const viewerBtn = stylePoseActionButton(createActionButton('重新载入 3D 预览', 'cube', 'dream'));
+                viewerBtn.onclick = async () => {
+                    await withButtonBusy(viewerBtn, '装载中...', '已装载', async () => {
+                        poseViewerLoadedMotionId = '';
+                        await loadPoseMotionIntoViewer(task);
+                    });
+                };
+                wrap.appendChild(viewerBtn);
+            }
+
+            const addDownloadBtn = (fileInfo, label, fallbackName) => {
+                const url = withAuthToken(fileInfo?.download_url || '');
+                if (!url) return;
+                const btn = stylePoseActionButton(createActionButton(`下载 ${label}`, 'download'));
+                btn.onclick = async () => {
+                    await withButtonBusy(btn, '下载中...', '已下载', async () => {
+                        forceDownload(url, fileInfo?.filename || fallbackName);
+                    });
+                };
+                wrap.appendChild(btn);
+            };
+
+            addDownloadBtn(glbFile, 'GLB', 'pose.glb');
+            addDownloadBtn(fbxFile, 'FBX', 'pose.fbx');
+            addDownloadBtn(npzFile, 'NPZ', 'pose.npz');
+            addDownloadBtn(motionJsonFile, 'motion JSON', 'motion_data.json');
+            addDownloadBtn(previewUrl ? previewFile : null, '备用 GIF', 'pose_preview.gif');
+
+            if (metadataUrl) {
+                const metaBtn = stylePoseActionButton(createActionButton('下载 metadata', 'file-code'));
+                metaBtn.onclick = async () => {
+                    await withButtonBusy(metaBtn, '下载中...', '已下载', async () => {
+                        forceDownload(metadataUrl, files.metadata?.filename || 'metadata.json');
+                    });
+                };
+                wrap.appendChild(metaBtn);
+            }
+
+            if (!glbFile && !fbxFile && !npzFile && !motionJsonFile) {
+                const hint = document.createElement('div');
+                hint.className = 'text-xs text-slate-500 md:col-span-2';
+                hint.textContent = '当前任务还没有返回 3D 运动数据。若 ComfyUI 历史里存在 motion JSON / GLB / FBX / NPZ，会自动出现对应操作入口。';
+                wrap.appendChild(hint);
+            } else if (motionJsonFile?.download_url) {
+                const hint = document.createElement('div');
+                hint.className = 'text-xs text-emerald-200/80 md:col-span-2';
+                hint.textContent = 'GLB 导出请直接使用左侧 3D 预览器底部的 `Export GLB` 按钮。';
+                wrap.appendChild(hint);
+            }
+        }
+
         function updateAudioCurrentMeta(task) {
             const metaEl = document.getElementById('audio_current_meta');
             if (!metaEl) return;
@@ -4136,6 +4455,18 @@ Content-Type: application/json
                 }
             }
 
+            if (resultId === 'pose_result') {
+                updatePoseCurrentMeta(task);
+                syncPosePreview(task);
+                if (String(task.status || '').toLowerCase() === 'completed') {
+                    renderPoseActions(task);
+                    loadPoseHistory();
+                } else {
+                    const wrap = document.getElementById('pose_action_links');
+                    if (wrap) wrap.innerHTML = '';
+                }
+            }
+
             if (resultId === 'space_result' && task.status === 'completed') {
                 renderSpaceActions(task);
                 const meshUrl = withAuthToken(filesForUi.mesh0?.download_url || filesForUi.mesh1?.download_url || '');
@@ -4254,6 +4585,28 @@ Content-Type: application/json
                     stopTaskPolling(resultId);
                     document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
                     showToast('2D 数字人状态查询失败');
+                }
+            };
+            await poll();
+            const timer = setInterval(poll, 2500);
+            taskPollers.set(resultId, timer);
+        }
+
+        async function startPosePolling(taskId, resultId, payload) {
+            stopTaskPolling(resultId);
+            currentPoseTaskId = taskId || currentPoseTaskId;
+            const poll = async () => {
+                try {
+                    const task = await fetchJsonWithTextFallback(`/proxy/poses/${taskId}`, { headers: getAuthHeaders() });
+                    renderTaskStatus(resultId, payload, task);
+                    if (['completed', 'failed'].includes(String(task.status || '').toLowerCase())) {
+                        stopTaskPolling(resultId);
+                        showToast(String(task.status || '').toLowerCase() === 'completed' ? '姿态任务已生成完成' : '姿态生成失败');
+                    }
+                } catch (error) {
+                    stopTaskPolling(resultId);
+                    document.getElementById(resultId).textContent = `状态查询失败：${error.message}`;
+                    showToast('姿态状态查询失败');
                 }
             };
             await poll();
@@ -4416,6 +4769,51 @@ Content-Type: application/json
                 highlightAvatarHistoryItem(currentAvatarTaskId || items[0]?.task_id || '');
             } catch (error) {
                 listEl.innerHTML = `<div class="text-rose-300">历史数字人加载失败：${error.message}</div>`;
+            }
+        }
+
+        async function loadPoseHistory() {
+            const listEl = document.getElementById('pose_history_list');
+            if (!listEl) return;
+            listEl.innerHTML = '<div class="text-slate-500">正在加载历史姿态任务...</div>';
+            try {
+                const data = await fetchJsonWithTextFallback(`/proxy/poses?limit=50&offset=0`, { headers: getAuthHeaders() });
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (!items.length) {
+                    listEl.innerHTML = '<div class="text-slate-500">暂无历史姿态任务</div>';
+                    highlightPoseHistoryItem('');
+                    return;
+                }
+                listEl.innerHTML = '';
+                items.forEach((task, index) => {
+                    const item = document.createElement('button');
+                    const files = task.local_files || task.output_files || {};
+                    const motionFile = files.motion_json || null;
+                    const assetFile = files.glb || files.fbx || files.npz || null;
+                    const previewFile = files.preview || files.gif || files.image || null;
+                    const ready = !!((motionFile && motionFile.download_url) || (assetFile && assetFile.download_url));
+                    const status = String(task.status || '').toLowerCase();
+                    const statusHint = status === 'completed'
+                        ? (ready ? '可 3D 预览 / 导出' : (previewFile?.download_url ? '仅兼容 GIF 结果' : '等待本地下载完成'))
+                        : (status || 'queued');
+
+                    item.className = `scene-list-item w-full text-left ${index === 0 ? 'latest' : ''}`;
+                    item.setAttribute('data-pose-task-id', task.task_id || '');
+                    item.innerHTML = `<div class="font-medium">${index === 0 ? '【最新】' : ''}${task.pose_name || task.scene_name || 'unnamed_pose'}</div><div class="text-xs text-slate-400 mt-1">task_id: ${task.task_id || ''}${task.duration_seconds ? ` · ${task.duration_seconds}s` : ''}</div><div class="text-[11px] ${ready ? 'text-emerald-300' : 'text-slate-400'} mt-1">${statusHint}</div>`;
+                    item.onclick = async () => {
+                        if (!task.task_id) return;
+                        try {
+                            const detail = await fetchJsonWithTextFallback(`/proxy/poses/${task.task_id}`, { headers: getAuthHeaders() });
+                            await selectPoseTask(detail);
+                        } catch (error) {
+                            showToast(`加载姿态详情失败：${error.message}`);
+                        }
+                    };
+                    listEl.appendChild(item);
+                });
+                highlightPoseHistoryItem(currentPoseTaskId || items[0]?.task_id || '');
+            } catch (error) {
+                listEl.innerHTML = `<div class="text-rose-300">历史姿态任务加载失败：${error.message}</div>`;
             }
         }
 
@@ -4698,6 +5096,9 @@ Content-Type: application/json
             const btnAvatarGenerate = document.getElementById('btn_avatar_generate');
             const btnAvatarDoc = document.getElementById('btn_avatar_doc');
             const btnAvatarHistoryRefresh = document.getElementById('btn_avatar_history_refresh');
+            const btnPoseGenerate = document.getElementById('btn_pose_generate');
+            const btnPoseDoc = document.getElementById('btn_pose_doc');
+            const btnPoseHistoryRefresh = document.getElementById('btn_pose_history_refresh');
             const btnSpaceMock = document.getElementById('btn_space_mock');
             const btnSpaceDoc = document.getElementById('btn_space_doc');
             const btnSpaceFromImage = document.getElementById('btn_space_from_image');
@@ -4765,6 +5166,50 @@ Content-Type: application/json
                 btnAvatarHistoryRefresh.onclick = async () => {
                     await loadAvatarHistory();
                     showToast('历史数字人已刷新');
+                };
+            }
+
+            if (btnPoseGenerate) {
+                btnPoseGenerate.onclick = async () => {
+                    const payload = buildPosePayload();
+                    if (!payload.prompt) return showToast('请先输入动作提示词');
+                    updateApiPreview('pose_api_preview', '/proxy/generate_pose', payload);
+                    document.getElementById('pose_result').textContent = '正在提交姿态生成任务...';
+                    syncPosePreview({ status: 'queued' });
+                    const wrap = document.getElementById('pose_action_links');
+                    if (wrap) wrap.innerHTML = '';
+                    try {
+                        const data = await fetchJsonWithTextFallback(`/proxy/generate_pose`, {
+                            method: 'POST',
+                            headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        renderTaskStatus('pose_result', payload, data);
+                        showToast(`姿态任务已提交：${data.task_id}`);
+                        if (data.task_id) {
+                            currentPoseTaskId = data.task_id;
+                            highlightPoseHistoryItem(currentPoseTaskId);
+                            startPosePolling(data.task_id, 'pose_result', payload);
+                        }
+                    } catch (error) {
+                        document.getElementById('pose_result').textContent = `提交失败：${error.message}`;
+                        syncPosePreview({ status: 'failed', message: error.message });
+                        showToast(`姿态生成失败：${error.message}`);
+                    }
+                };
+            }
+
+            if (btnPoseDoc) {
+                btnPoseDoc.onclick = () => {
+                    updateApiPreview('pose_api_preview', '/proxy/generate_pose', buildPosePayload());
+                    showToast('已更新姿态生成接口示例');
+                };
+            }
+
+            if (btnPoseHistoryRefresh) {
+                btnPoseHistoryRefresh.onclick = async () => {
+                    await loadPoseHistory();
+                    showToast('历史姿态任务已刷新');
                 };
             }
 

@@ -1,0 +1,38 @@
+{
+  "task_id": "51d915ab42f940768be5bb674794b260",
+  "task_kind": "pose",
+  "status": "completed",
+  "progress": 100,
+  "message": "pose ready",
+  "scene_name": "run",
+  "pose_name": "run",
+  "prompt": "The person is run",
+  "duration_seconds": 5,
+  "created_at": "2026-05-09T16:29:25+0800",
+  "updated_at": "2026-05-09T16:52:32+0800",
+  "request": {
+    "pose_name": "run",
+    "prompt": "The person is run",
+    "duration_seconds": 5,
+    "seed": 230554565,
+    "cfg_scale": 5.0,
+    "num_samples": 1
+  },
+  "comfyui": {
+    "base": "https://comfyui.app.xdo.icu",
+    "prompt_id": "4ffbce94-6a75-4a3b-ac3b-16c172666871",
+    "number": 2
+  },
+  "files": {
+    "metadata": "metadata.json",
+    "preview": "51d915ab42f940768be5bb674794b260_00001.gif",
+    "motion_json": "motion_data.json"
+  },
+  "output_files": {
+    "preview": {
+      "filename": "51d915ab42f940768be5bb674794b260_00001.gif",
+      "subfolder": "pose",
+      "type": "output"
+    }
+  }
+}

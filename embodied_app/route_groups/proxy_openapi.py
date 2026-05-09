@@ -30,6 +30,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     EMOTION_SERVICE_BASE = ctx["EMOTION_SERVICE_BASE"]
     COMFYUI_BASE = ctx["COMFYUI_BASE"]
     AVATAR_DOWNLOAD_DIR = ctx["AVATAR_DOWNLOAD_DIR"]
+    POSE_DOWNLOAD_DIR = ctx["POSE_DOWNLOAD_DIR"]
     SONG_DOWNLOAD_DIR = ctx["SONG_DOWNLOAD_DIR"]
     VIDEO_DOWNLOAD_DIR = ctx["VIDEO_DOWNLOAD_DIR"]
     HUNYUAN_WORLD_BASE = ctx["HUNYUAN_WORLD_BASE"]
@@ -46,6 +47,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     _load_model3d_task = ctx["_load_model3d_task"]
     _list_model3d_tasks = ctx["_list_model3d_tasks"]
     _load_comfyui_avatar_template = ctx["_load_comfyui_avatar_template"]
+    _load_comfyui_pose_template = ctx["_load_comfyui_pose_template"]
     _load_comfyui_song_template = ctx["_load_comfyui_song_template"]
     _load_comfyui_video_template = ctx["_load_comfyui_video_template"]
     _find_prompt_node_id = ctx["_find_prompt_node_id"]
@@ -54,6 +56,10 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     _save_avatar_meta = ctx["_save_avatar_meta"]
     _load_avatar_task = ctx["_load_avatar_task"]
     _list_avatar_tasks = ctx["_list_avatar_tasks"]
+    _pose_task_dir = ctx["_pose_task_dir"]
+    _save_pose_meta = ctx["_save_pose_meta"]
+    _load_pose_task = ctx["_load_pose_task"]
+    _list_pose_tasks = ctx["_list_pose_tasks"]
     _song_task_dir = ctx["_song_task_dir"]
     _save_song_meta = ctx["_save_song_meta"]
     _load_song_task = ctx["_load_song_task"]
@@ -64,6 +70,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     _list_video_tasks = ctx["_list_video_tasks"]
     _comfyui_url = ctx["_comfyui_url"]
     _refresh_avatar_task = ctx["_refresh_avatar_task"]
+    _refresh_pose_task = ctx["_refresh_pose_task"]
     _refresh_video_task = ctx["_refresh_video_task"]
     _get_ref_cached = ctx["_get_ref_cached"]
     _cosyvoice_post = ctx["_cosyvoice_post"]
@@ -99,6 +106,19 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
                 logger.warning(f"[avatar] poll task={task_id} failed: {e}")
             time.sleep(DOWNLOAD_POLL_INTERVAL_S)
         logger.warning(f"[avatar] task={task_id} timed out waiting for completion")
+
+    def _watch_and_download_pose(task_id: str):
+        deadline = time.time() + DOWNLOAD_TIMEOUT_S
+        while time.time() < deadline:
+            try:
+                task = _refresh_pose_task(task_id, allow_download=True)
+                status = str(task.get("status") or "").lower()
+                if status in ("completed", "failed"):
+                    return
+            except Exception as e:
+                logger.warning(f"[pose] poll task={task_id} failed: {e}")
+            time.sleep(DOWNLOAD_POLL_INTERVAL_S)
+        logger.warning(f"[pose] task={task_id} timed out waiting for completion")
 
     def _upload_avatar_source_to_comfyui(task_id: str, upload_name: str, image_bytes: bytes, content_type: str) -> Dict[str, Any]:
         url = _comfyui_url("/upload/image")
@@ -492,6 +512,127 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     @app.get("/proxy/avatars/{task_id}")
     def proxy_avatar_detail(task_id: str, _: str = Depends(verify_token)):
         return _refresh_avatar_task(task_id, allow_download=True)
+
+    @app.post("/proxy/generate_pose")
+    def proxy_generate_pose(
+        body: Dict[str, Any] = Body(...),
+        background_tasks: BackgroundTasks = None,
+        _: str = Depends(verify_token),
+    ):
+        prompt_text = str(body.get("prompt") or body.get("action_prompt") or "").strip()
+        pose_name = str(body.get("pose_name") or body.get("scene_name") or "").strip()
+        if not prompt_text:
+            raise HTTPException(status_code=400, detail="prompt is required")
+
+        task_id = uuid.uuid4().hex
+        prompt = _load_comfyui_pose_template()
+        encode_id = _find_prompt_node_id(prompt, "HYMotionEncodeText")
+        generate_id = _find_prompt_node_id(prompt, "HYMotionGenerate")
+        save_id = _find_prompt_node_id(prompt, "VHS_VideoCombine")
+        if not encode_id or not generate_id:
+            raise HTTPException(status_code=500, detail="workflow missing required HY-Motion nodes")
+
+        try:
+            duration_seconds_i = int(body.get("duration_seconds")) if body.get("duration_seconds") is not None else int(prompt[generate_id]["inputs"].get("duration") or 5)
+        except Exception:
+            duration_seconds_i = int(prompt[generate_id]["inputs"].get("duration") or 5)
+        duration_seconds_i = max(1, min(60, duration_seconds_i))
+
+        seed = body.get("seed")
+        try:
+            seed_i = int(seed) if seed is not None and str(seed).strip() != "" else int(secrets.randbelow(2 ** 31))
+        except Exception:
+            seed_i = int(secrets.randbelow(2 ** 31))
+
+        try:
+            cfg_scale_f = float(body.get("cfg_scale")) if body.get("cfg_scale") is not None else float(prompt[generate_id]["inputs"].get("cfg_scale") or 5)
+        except Exception:
+            cfg_scale_f = float(prompt[generate_id]["inputs"].get("cfg_scale") or 5)
+        cfg_scale_f = max(0.1, min(20.0, cfg_scale_f))
+
+        try:
+            num_samples_i = int(body.get("num_samples")) if body.get("num_samples") is not None else int(prompt[generate_id]["inputs"].get("num_samples") or 1)
+        except Exception:
+            num_samples_i = int(prompt[generate_id]["inputs"].get("num_samples") or 1)
+        num_samples_i = max(1, min(4, num_samples_i))
+
+        prompt[encode_id].setdefault("inputs", {})
+        prompt[encode_id]["inputs"]["text"] = prompt_text
+        prompt[generate_id].setdefault("inputs", {})
+        prompt[generate_id]["inputs"]["duration"] = duration_seconds_i
+        prompt[generate_id]["inputs"]["seed"] = seed_i
+        prompt[generate_id]["inputs"]["cfg_scale"] = cfg_scale_f
+        prompt[generate_id]["inputs"]["num_samples"] = num_samples_i
+        if save_id:
+            prompt[save_id].setdefault("inputs", {})
+            prompt[save_id]["inputs"]["filename_prefix"] = f"pose/{task_id}"
+
+        payload = {"prompt": prompt, "client_id": uuid.uuid4().hex}
+        url = _comfyui_url("/prompt")
+        try:
+            resp = requests.post(url, json=payload, timeout=60)
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Cannot reach ComfyUI: {e}")
+        txt = resp.text or ""
+        if not resp.ok:
+            raise HTTPException(status_code=resp.status_code, detail=txt[:500] or f"ComfyUI error: {resp.status_code}")
+        try:
+            js = resp.json()
+        except Exception:
+            raise HTTPException(status_code=502, detail=f"ComfyUI response is not JSON: {txt[:300]}")
+
+        prompt_id = str(js.get("prompt_id") or "").strip()
+        number = js.get("number")
+        if not prompt_id:
+            raise HTTPException(status_code=502, detail=f"ComfyUI missing prompt_id: {js}")
+
+        os.makedirs(_pose_task_dir(task_id), exist_ok=True)
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime())
+        meta = {
+            "task_id": task_id,
+            "task_kind": "pose",
+            "status": "queued",
+            "progress": 0,
+            "message": "queued",
+            "scene_name": pose_name or task_id,
+            "pose_name": pose_name or task_id,
+            "prompt": prompt_text,
+            "duration_seconds": duration_seconds_i,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            "request": {
+                "pose_name": pose_name or "",
+                "prompt": prompt_text,
+                "duration_seconds": duration_seconds_i,
+                "seed": seed_i,
+                "cfg_scale": cfg_scale_f,
+                "num_samples": num_samples_i,
+            },
+            "comfyui": {
+                "base": COMFYUI_BASE,
+                "prompt_id": prompt_id,
+                "number": number,
+            },
+            "files": {
+                "metadata": "metadata.json",
+            },
+        }
+        _save_pose_meta(task_id, meta)
+
+        if background_tasks is not None:
+            background_tasks.add_task(_watch_and_download_pose, task_id)
+
+        return _load_pose_task(task_id)
+
+    @app.get("/proxy/poses")
+    def proxy_list_poses(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), _: str = Depends(verify_token)):
+        items = _list_pose_tasks()
+        sliced = items[offset: offset + limit]
+        return {"items": sliced, "total": len(items), "limit": limit, "offset": offset}
+
+    @app.get("/proxy/poses/{task_id}")
+    def proxy_pose_detail(task_id: str, _: str = Depends(verify_token)):
+        return _refresh_pose_task(task_id, allow_download=True)
 
     @app.post("/proxy/generate_song")
     def proxy_generate_song(
@@ -969,6 +1110,7 @@ def register_proxy_openapi_routes(app, ctx: Dict[str, Any]):
     def proxy_download_local_file(task_kind: str, task_id: str, filename: str, _: str = Depends(verify_token_flexible)):
         base_dir = {
             "avatar": AVATAR_DOWNLOAD_DIR,
+            "pose": POSE_DOWNLOAD_DIR,
             "space": SPACE_DOWNLOAD_DIR,
             "audio": AUDIO_DOWNLOAD_DIR,
             "model3d": MODEL3D_DOWNLOAD_DIR,

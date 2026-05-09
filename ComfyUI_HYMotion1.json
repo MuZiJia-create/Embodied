@@ -1,0 +1,102 @@
+{
+  "5": {
+    "inputs": {
+      "sample_index": 0,
+      "frame_step": 5,
+      "image_size": 512,
+      "motion_data": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "HYMotionPreview",
+    "_meta": {
+      "title": "HY-Motion Preview"
+    }
+  },
+  "6": {
+    "inputs": {
+      "duration": 5,
+      "seed": 944990978,
+      "cfg_scale": 5,
+      "num_samples": 1,
+      "network": [
+        "7",
+        0
+      ],
+      "conditioning": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "HYMotionGenerate",
+    "_meta": {
+      "title": "HY-Motion Generate"
+    }
+  },
+  "7": {
+    "inputs": {
+      "model_name": "HY-Motion-1.0"
+    },
+    "class_type": "HYMotionLoadNetwork",
+    "_meta": {
+      "title": "HY-Motion Load Network"
+    }
+  },
+  "8": {
+    "inputs": {
+      "text": "The person leaped repeatedly, then rolled forward and drew the sword\n",
+      "llm": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "HYMotionEncodeText",
+    "_meta": {
+      "title": "HY-Motion Encode Text"
+    }
+  },
+  "10": {
+    "inputs": {
+      "sample_index": 0,
+      "preview": "",
+      "motion_data": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "HYMotionPreviewAnimation",
+    "_meta": {
+      "title": "HY-Motion Preview Animation (3D)"
+    }
+  },
+  "11": {
+    "inputs": {
+      "frame_rate": 8,
+      "loop_count": 0,
+      "filename_prefix": "AnimateDiff",
+      "format": "image/gif",
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "Video Combine 🎥🅥🅗🅢"
+    }
+  },
+  "14": {
+    "inputs": {
+      "model_name": "Qwen3-8B",
+      "quantization": "bnb-4bit",
+      "offload_to_cpu": false
+    },
+    "class_type": "HYMotionLoadLLM",
+    "_meta": {
+      "title": "HY-Motion Load LLM"
+    }
+  }
+}
